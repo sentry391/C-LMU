@@ -1,0 +1,4 @@
+#include <windows.h>
+
+// Icon
+101 ICON "app.ico"

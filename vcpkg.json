@@ -1,0 +1,11 @@
+{
+  "name": "lmubroadcast",
+  "version": "1.0.0",
+  "description": "LMU Broadcasting Tool",
+  "dependencies": [
+    "nlohmann-json",
+    "imgui[dx11-binding,win32-binding]",
+    "doctest"
+  ],
+  "builtin-baseline": "2024-01-15"
+}

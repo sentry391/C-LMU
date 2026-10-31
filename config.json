@@ -1,0 +1,55 @@
+{
+    "data_source": "rest",
+    "rest": {
+        "api_url": "http://localhost:6397"
+    },
+    "udp": {
+        "port": 5606,
+        "address": "127.0.0.1"
+    },
+    "shared_memory": {
+        "name": "LMU_Data"
+    },
+    "driver_autopilot": {
+        "enabled": true,
+        "switch_interval": 8.0,
+        "accident_focus_enabled": true,
+        "accident_hold_duration": 4.0,
+        "mode": 0
+    },
+    "camera_autopilot": {
+        "enabled": true,
+        "switch_interval": 6.0
+    },
+    "anchored_car": {
+        "enabled": false,
+        "driver_id": -1
+    },
+    "favorite_drivers": [],
+    "replay": {
+        "enabled": true,
+        "auto_replay_enabled": true,
+        "accident_focus_enabled": true,
+        "cooldown_seconds": 12.0,
+        "delay_seconds": 1.0,
+        "duration_seconds": 10.0,
+        "offset_seconds": 5.0,
+        "max_queue_size": 5
+    },
+    "banner": {
+        "enabled": true,
+        "width": 1100.0,
+        "height": 240.0,
+        "opacity": 0.85,
+        "message_size": 16.0,
+        "rotation_interval": 4.0,
+        "priority_duration": 8.0,
+        "show_leader": true,
+        "show_top3": true,
+        "show_battles": true,
+        "show_penalties": true,
+        "show_best_lap": true,
+        "show_pits": true,
+        "show_stats": true
+    }
+}
