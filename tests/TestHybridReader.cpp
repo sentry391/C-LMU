@@ -1,0 +1,124 @@
+#include <doctest/doctest.h>
+#include "core/HybridReader.h"
+#include "data/types.h"
+
+// HybridReader::mergeTelemetry contract tests.
+//   A. SHM (telemetry) -> REST: every telemetry-only field must reach the
+//      REST driver (battery, compounds, tyre pressure/temp/wear).
+//   B. Ids must line up (REST slotId == SHM mID); when they do not, the name
+//      fallback must still attach the telemetry to the right driver.
+//   C. Never inherit stale slot telemetry: an id that matches no SHM driver
+//      (or that belongs to a different driver) must leave REST data untouched.
+//   D. Battery/compound/tyre defaults stay 0/empty until a valid SHM frame.
+
+namespace {
+
+DriverInfo makeDriver(int id, const char* name) {
+    DriverInfo d;
+    d.id = id;
+    d.name = name;
+    return d;
+}
+
+void fillShm(DriverInfo& d) {
+    d.batteryPercent = 78.5f;
+    d.batterySoC = 0.79f;
+    d.frontTireCompound = "Soft";
+    d.rearTireCompound = "Soft";
+    for (int i = 0; i < 4; ++i) {
+        d.wheels[i].pressure = 99.0f + static_cast<float>(i);
+        d.wheels[i].temperature = { 330.0f + i, 331.0f + i, 332.0f + i };
+        d.wheels[i].wear = 0.5f - 0.1f * static_cast<float>(i);
+    }
+    d.wheelSurface = { SurfaceType::DRY, SurfaceType::DRY, SurfaceType::DRY, SurfaceType::DRY };
+    d.wheelFlat = { false, false, false, false };
+    d.wheelDetached = { false, false, false, false };
+}
+
+} // namespace
+
+TEST_CASE("HybridReader merge - SHM enriches REST with battery/compounds/tyres") {
+    GameState rest;
+    GameState shm;
+    rest.drivers.push_back(makeDriver(7, "Alice"));
+    shm.drivers.push_back(makeDriver(7, "Alice"));
+    fillShm(shm.drivers[0]);
+
+    int merged = HybridReader::mergeTelemetry(rest, shm);
+    REQUIRE(merged == 1);
+
+    const DriverInfo& d = rest.drivers[0];
+    CHECK(d.batteryPercent == doctest::Approx(78.5f));
+    CHECK(d.batterySoC == doctest::Approx(0.79f));
+    CHECK(d.frontTireCompound == "Soft");
+    CHECK(d.rearTireCompound == "Soft");
+
+    // Wheels FL..RR pressure/temp/wear all arrive.
+    for (int i = 0; i < 4; ++i) {
+        INFO("wheel index ", i);
+        CHECK(d.wheels[i].pressure == doctest::Approx(99.0f + static_cast<float>(i)));
+        CHECK(d.wheels[i].temperature[1] == doctest::Approx(331.0f + i));
+        CHECK(d.wheels[i].wear == doctest::Approx(0.5f - 0.1f * static_cast<float>(i)));
+    }
+}
+
+TEST_CASE("HybridReader merge - id must match, name fallback when it does not") {
+    // REST slotId 7, SHM mID 3 (unrelated): id mismatch -> name fallback.
+    GameState rest;
+    GameState shm;
+    rest.drivers.push_back(makeDriver(7, "Alice"));
+    shm.drivers.push_back(makeDriver(3, "Alice"));
+    fillShm(shm.drivers[0]);
+
+    int merged = HybridReader::mergeTelemetry(rest, shm);
+    CHECK(merged == 1);
+    CHECK(rest.drivers[0].batteryPercent == doctest::Approx(78.5f));
+    CHECK(rest.drivers[0].wheels[2].pressure == doctest::Approx(101.0f));
+}
+
+TEST_CASE("HybridReader merge - stale slot telemetry is never inherited") {
+    // REST slot 5 is occupied by "Bob"; the SHM feed has no driver that
+    // matches (id 8, name "Carl"). The merge must be a no-op for Bob, so a
+    // slot id reused by a different car never inherits stale battery/tyres.
+    GameState rest;
+    GameState shm;
+    rest.drivers.push_back(makeDriver(5, "Bob"));
+    shm.drivers.push_back(makeDriver(8, "Carl"));
+    fillShm(shm.drivers[0]);
+
+    int merged = HybridReader::mergeTelemetry(rest, shm);
+    CHECK(merged == 0);
+    CHECK(rest.drivers[0].batteryPercent == 0.0f);
+    CHECK(rest.drivers[0].frontTireCompound.empty());
+    CHECK(rest.drivers[0].wheels[0].pressure == 0.0f);
+    CHECK(rest.drivers[0].wheels[0].wear == 0.0f);
+}
+
+TEST_CASE("HybridReader merge - defaults are 0/empty until a valid SHM frame") {
+    // No SHM feed yet (telemetry.drivers empty): merge is a no-op.
+    GameState rest;
+    GameState shm;
+    rest.drivers.push_back(makeDriver(2, "Dan"));
+
+    int merged = HybridReader::mergeTelemetry(rest, shm);
+    CHECK(merged == 0);
+    CHECK(rest.drivers[0].batteryPercent == 0.0f);
+    CHECK(rest.drivers[0].frontTireCompound.empty());
+    CHECK(rest.drivers[0].wheels[3].wear == 0.0f);
+}
+
+TEST_CASE("HybridReader merge - REST-only data is preserved alongside SHM") {
+    GameState rest;
+    GameState shm;
+    rest.drivers.push_back(makeDriver(9, "Eve"));
+    rest.drivers[0].fuelPercent = 42.0f; // REST-only scoring data
+    shm.drivers.push_back(makeDriver(9, "Eve"));
+    fillShm(shm.drivers[0]);
+
+    int merged = HybridReader::mergeTelemetry(rest, shm);
+    CHECK(merged == 1);
+    const DriverInfo& d = rest.drivers[0];
+    CHECK(d.fuelPercent == doctest::Approx(42.0f)); // REST value survives
+    CHECK(d.batteryPercent == doctest::Approx(78.5f)); // SHM value merged
+    CHECK(d.wheels[0].wear == doctest::Approx(0.5f));
+}

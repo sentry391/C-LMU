@@ -1,0 +1,29 @@
+#pragma once
+#include "data/types.h"
+#include <vector>
+#include <optional>
+
+class IGameDataReader {
+public:
+    virtual ~IGameDataReader() = default;
+    virtual bool connect() = 0;
+    virtual void disconnect() = 0;
+    virtual bool isConnected() const = 0;
+    virtual std::string getSourceName() const = 0;
+
+    virtual std::optional<GameState> poll() = 0;
+    virtual bool sendCameraCommand(int cameraId, int driverId) = 0;
+
+    // Focus a specific driver without changing camera type
+    virtual bool focusDriver(int slotId) { return false; }
+
+    // Set camera by type and track side group
+    // cameraType: 1=onboard(capó), 2=bumper, 3=swingman, 4=TV1
+    // trackSideGroup: 1=default, shouldAdvance: 0=no
+    virtual bool focusCamera(int cameraType, int trackSideGroup, int shouldAdvance = 0) { return false; }
+
+    // Replay commands (default no-op for non-REST readers)
+    virtual bool toggleReplayMode() { return false; }
+    virtual bool isReplayActive() { return false; }
+    virtual bool setReplayTime(float seconds) { return false; }
+};
