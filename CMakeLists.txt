@@ -35,7 +35,7 @@ if(NOT imgui_FOUND)
     message(STATUS "imgui: using vendored copy")
 else()
     message(STATUS "imgui: found via vcpkg")
-    # vcpkg imgui provides targets: imgui::imgui, imgui::backends
+    # vcpkg includes the selected backend sources in imgui::imgui.
 endif()
 
 # doctest (for tests)
