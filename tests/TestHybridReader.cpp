@@ -202,3 +202,35 @@ TEST_CASE("Hybrid never enriches standings with a divergent session clock") {
     CHECK(HybridReader::mergeTelemetry(rest, shm) == 1);
     CHECK(rest.drivers[0].hasImpact);
 }
+
+TEST_CASE("Independent incident sample uses SHM phase/time and excludes unmatched REST drivers") {
+    GameState rest, shm;
+    rest.gameTime=100.0f; rest.gamePhase=4;
+    rest.drivers.push_back(makeDriver(7,"Alice"));
+    rest.drivers.push_back(makeDriver(8,"Bob"));
+    shm.gameTime=100.05f; shm.gamePhase=5;
+    shm.drivers.push_back(makeDriver(3,"Alice"));
+    shm.drivers.front().hasImpact=true;
+    shm.slotResets.push_back(3);
+    auto sample=HybridReader::buildIncidentSample(rest,shm);
+    REQUIRE(sample.has_value());
+    REQUIRE(sample->drivers.size()==1);
+    CHECK(sample->drivers.front().id==7);
+    CHECK(sample->drivers.front().hasImpact);
+    CHECK(sample->gameTime==doctest::Approx(100.05f));
+    CHECK(sample->gamePhase==5);
+    REQUIRE(sample->slotResets.size()==1);
+    CHECK(sample->slotResets.front()==7);
+    CHECK_FALSE(rest.drivers.front().hasImpact);
+}
+TEST_CASE("Independent incident sample rejects mismatches and invalid clocks") {
+    GameState rest, shm;
+    rest.gameTime=100.0f;
+    shm.gameTime=90.0f;
+    rest.drivers.push_back(makeDriver(7,"Alice"));
+    shm.drivers.push_back(makeDriver(7,"Alice"));
+    CHECK_FALSE(HybridReader::buildIncidentSample(rest,shm).has_value());
+    shm.gameTime=100.0f;
+    shm.drivers.front().name="Bob";
+    CHECK_FALSE(HybridReader::buildIncidentSample(rest,shm).has_value());
+}

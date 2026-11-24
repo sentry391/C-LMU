@@ -28,6 +28,7 @@ HybridReader::~HybridReader() {
 }
 
 bool HybridReader::connect() {
+    resetSampling();
     bool restOk = rest_ && rest_->connect();
     warnedNoMatch_ = false;
     lastMatchedDrivers_ = -1;
@@ -51,6 +52,7 @@ bool HybridReader::connect() {
 }
 
 void HybridReader::disconnect() {
+    resetSampling();
 #ifdef HAVE_LMU_SDK
     if (shm_) shm_->disconnect();
 #endif
@@ -82,69 +84,123 @@ std::string HybridReader::getSharedMemoryStatus() const {
         auto status = shm_->getSharedMemoryStatus();
         if (lastMatchedDrivers_ >= 0)
             status += ", last_matched=" + std::to_string(lastMatchedDrivers_);
+        status += ", incident_samples=" + std::to_string(incidentSamples_) +
+                  ", rejected_samples=" + std::to_string(rejectedSamples_);
         return status;
     }
 #endif
     return IGameDataReader::getSharedMemoryStatus();
 }
 
+void HybridReader::resetSampling() {
+    lastRest_.reset();
+    lastShm_.reset();
+    incidentSample_.reset();
+    nextShmPoll_ = {};
+    restSampleAt_ = {};
+    shmSampleAt_ = {};
+    incidentSamples_ = 0;
+    rejectedSamples_ = 0;
+}
+
+bool HybridReader::usesIndependentIncidentSamples() const {
+#ifdef HAVE_LMU_SDK
+    return static_cast<bool>(shm_);
+#else
+    return false;
+#endif
+}
+
+std::optional<GameState> HybridReader::takeIncidentSample() {
+    auto result = std::move(incidentSample_);
+    incidentSample_.reset();
+    return result;
+}
+
 std::optional<GameState> HybridReader::poll() {
     if (!rest_ || !rest_->isConnected()) return std::nullopt;
+    incidentSample_.reset();
 
+    // REST remains rate-limited by RESTReader. A null result also means
+    // "not due yet", so it must never prevent a shared-memory poll.
     auto state = rest_->poll();
-    if (!state) return std::nullopt;
-
 #ifdef HAVE_LMU_SDK
-    // Enrich standings-driven state with live telemetry when available.
-    // Retry initial SHM failures (e.g. LMU was still loading its session).
-    if (!telemetryConnected_ && shm_ && std::chrono::steady_clock::now() >= nextShmAttempt_) {
-        telemetryConnected_ = shm_->connect();
-        nextShmAttempt_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    using Clock = std::chrono::steady_clock;
+    const auto now = Clock::now();
+    if (state) {
+        lastRest_ = *state;
+        restSampleAt_ = now;
     }
-    if (telemetryConnected_ && shm_) {
-        auto tel = shm_->poll();
-        if (tel) {
-            int matched = mergeTelemetry(*state, *tel);
-            lastMatchedDrivers_ = matched;
-            // One-shot diagnostic: if the SHM feed lines up with nothing at
-            // all, surface it (id/name mismatch, wrong session, plugin read
-            // before first publish) instead of silently producing an
-            // "unrefreshed" overlay.
-            if (matched == 0 && !warnedNoMatch_) {
-                warnedNoMatch_ = true;
-                std::string ids;
-                for (const auto& d : tel->drivers) {
-                    ids += (ids.empty() ? "" : ", ") + std::to_string(d.id);
+    if (!telemetryConnected_ && shm_ && now >= nextShmAttempt_) {
+        telemetryConnected_ = shm_->connect();
+        nextShmAttempt_ = Clock::now() + std::chrono::seconds(3);
+    }
+    if (telemetryConnected_ && shm_ && now >= nextShmPoll_) {
+        // Bounded 50 Hz target on the existing UI thread. Network requests
+        // can still delay this sampling; no concurrent calls into REST/SHM.
+        nextShmPoll_ = now + std::chrono::milliseconds(20);
+        if (auto tel = shm_->poll()) {
+            lastShm_ = std::move(*tel);
+            shmSampleAt_ = Clock::now();
+            if (lastRest_ && shmSampleAt_ - restSampleAt_ <= std::chrono::seconds(1)) {
+                incidentSample_ = buildIncidentSample(*lastRest_, *lastShm_);
+                if (incidentSample_) {
+                    ++incidentSamples_;
+                    lastMatchedDrivers_ = static_cast<int>(incidentSample_->drivers.size());
+                    warnedNoMatch_ = false;
+                } else {
+                    ++rejectedSamples_;
+                    lastMatchedDrivers_ = 0;
+                    if (!warnedNoMatch_) {
+                        warnedNoMatch_ = true;
+                        std::cerr << "[HybridReader] Incident sample rejected: incompatible clock or driver identities\n";
+                    }
                 }
-                std::string names;
-                for (const auto& d : tel->drivers) {
-                    names += (names.empty() ? "" : ", ") + d.name;
-                }
-                std::cerr << "[HybridReader] no SHM driver matched REST drivers "
-                          << "(SHM ids=[" << ids << "] names=[" << names << "]); "
-                          << "telemetry-only data (battery/tyres) will be empty\n";
-            }
-            // SHM exposes the authoritative event-time counter; feed it so the
-            // detectors (and replay seeking) always track a coherent clock even
-            // if the REST session payload is momentarily stale. Both clocks are
-            // session-relative seconds, so adopt the SHM value only when the
-            // REST snapshot is absent or they agree within a tick tolerance;
-            // a wild divergence means the feeds belong to different sessions
-            // and must not be mixed (L8).
-            if (matched > 0 && tel->gameTime > 0.0f &&
-                (state->gameTime <= 0.0f ||
-                 (tel->gameTime > state->gameTime - 5.0f &&
-                  tel->gameTime < state->gameTime + 5.0f))) {
-                state->gameTime = tel->gameTime;
+            } else {
+                ++rejectedSamples_;
+                lastMatchedDrivers_ = 0;
             }
         }
     }
+    // Enrich the regular UI frame only with a recent sample. Never replay its
+    // one-shot impact/reset flags on a subsequent standings refresh.
+    if (state && lastShm_ && Clock::now() - shmSampleAt_ <= std::chrono::milliseconds(250)) {
+        mergeTelemetry(*state, *lastShm_);
+        state->slotResets.clear();
+        for (auto& d : state->drivers) d.hasImpact = false;
+    }
+    // If there is no native feed, the independent detector deliberately
+    // pauses rather than interpreting missing physics fields as zero.
 #endif
-
     return state;
 }
 
-int HybridReader::mergeTelemetry(GameState& primary, const GameState& telemetry) {
+std::optional<GameState> HybridReader::buildIncidentSample(const GameState& standings,
+                                                           const GameState& telemetry) {
+    if (!std::isfinite(telemetry.gameTime) || telemetry.gameTime < 0) return std::nullopt;
+    GameState sample = standings;
+    sample.newIncidents.clear();
+    sample.slotResets.clear();
+    std::vector<int> matched;
+    if (mergeTelemetry(sample, telemetry, &matched) == 0) return std::nullopt;
+    // Do not run physics-based detectors on unmatched REST rows containing
+    // default zeros. The scoring source supplies the authoritative phase/time.
+    sample.drivers.erase(std::remove_if(sample.drivers.begin(), sample.drivers.end(),
+        [&](const DriverInfo& d) {
+            return std::find(matched.begin(), matched.end(), d.id) == matched.end();
+        }), sample.drivers.end());
+    sample.gameTime = telemetry.gameTime;
+    sample.gamePhase = telemetry.gamePhase;
+    sample.isYellowFlag = telemetry.isYellowFlag;
+    sample.isFullCourseYellow = telemetry.isFullCourseYellow;
+    sample.isSafetyCar = telemetry.isSafetyCar;
+    sample.racePhase = telemetry.racePhase;
+    return sample;
+}
+
+int HybridReader::mergeTelemetry(GameState& primary, const GameState& telemetry,
+                                 std::vector<int>* matchedIds) {
+    if (matchedIds) matchedIds->clear();
     // If both clocks are known, refuse to mix snapshots from different
     // session/replay times. Keep REST standings available on rejection.
     if (!std::isfinite(primary.gameTime) || !std::isfinite(telemetry.gameTime)) return 0;
@@ -322,6 +378,7 @@ int HybridReader::mergeTelemetry(GameState& primary, const GameState& telemetry)
         d.frontTireCompound = s->frontTireCompound;
         d.rearTireCompound = s->rearTireCompound;
 
+        if (matchedIds) matchedIds->push_back(d.id);
         ++merged;
     }
     standings::assignClassPositions(primary.drivers);

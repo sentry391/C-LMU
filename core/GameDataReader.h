@@ -13,6 +13,11 @@ public:
     virtual std::string getSharedMemoryStatus() const { return "Not available in this data source/build"; }
 
     virtual std::optional<GameState> poll() = 0;
+
+    // Hybrid readers can deliver fresh incident samples independently of UI
+    // standings. The caller consumes each sample at most once after poll().
+    virtual bool usesIndependentIncidentSamples() const { return false; }
+    virtual std::optional<GameState> takeIncidentSample() { return std::nullopt; }
     virtual bool sendCameraCommand(int cameraId, int driverId) = 0;
 
     // Focus a specific driver without changing camera type

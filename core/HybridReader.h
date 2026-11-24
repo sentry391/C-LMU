@@ -32,6 +32,8 @@ public:
     std::string getSharedMemoryStatus() const override;
 
     std::optional<GameState> poll() override;
+    bool usesIndependentIncidentSamples() const override;
+    std::optional<GameState> takeIncidentSample() override;
     bool sendCameraCommand(int cameraId, int driverId) override;
     bool focusDriver(int slotId) override;
     bool focusCamera(int cameraType, int trackSideGroup, int shouldAdvance = 0) override;
@@ -46,7 +48,10 @@ public:
     // REST cannot provide (battery, compounds, tyre pressure/temp/wear) keep
     // the SHM value, and fields REST does provide are taken from SHM when
     // fresher. Returns the number of drivers enriched.
-    static int mergeTelemetry(GameState& primary, const GameState& telemetry);
+    static int mergeTelemetry(GameState& primary, const GameState& telemetry,
+                              std::vector<int>* matchedIds = nullptr);
+    static std::optional<GameState> buildIncidentSample(const GameState& standings,
+                                                        const GameState& telemetry);
 
 private:
     std::unique_ptr<RESTReader> rest_;
@@ -57,4 +62,13 @@ private:
     bool warnedNoMatch_ = false;
     int lastMatchedDrivers_ = -1;
     std::chrono::steady_clock::time_point nextShmAttempt_{};
+    std::chrono::steady_clock::time_point nextShmPoll_{};
+    std::chrono::steady_clock::time_point restSampleAt_{};
+    std::chrono::steady_clock::time_point shmSampleAt_{};
+    std::optional<GameState> lastRest_;
+    std::optional<GameState> lastShm_;
+    std::optional<GameState> incidentSample_;
+    uint64_t incidentSamples_ = 0;
+    uint64_t rejectedSamples_ = 0;
+    void resetSampling();
 };

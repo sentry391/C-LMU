@@ -17,3 +17,15 @@ Matching sizes/offsets does not guarantee compatibility with future game
 updates or actual event delivery. No official SDK header is included here.
 
 Configure -DLMU_COMPAT_SHM=OFF without an SDK for a REST-only build.
+
+
+### Hybrid sampling
+
+REST standings and camera/replay commands retain their existing cadence.
+HybridReader attempts a native SHM read at most every 20 ms on the application
+thread, independent of whether a new REST response is due. Fresh matched
+samples feed incident detection; the regular standings view may use a recent
+SHM snapshot for display but does not re-emit one-shot impact flags.
+The incident feed pauses without a matching native snapshot or when the
+REST identity reference is older than one second. The 50 Hz target is not
+a guarantee of simulator publication rate or UI-thread scheduling.

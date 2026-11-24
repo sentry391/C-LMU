@@ -359,51 +359,44 @@ void Application::mainLoop() {
 
         if (state) {
             driverListManager_.update(*state);
-
             if (prevGamePhase_ == 8 && state->gamePhase != 8) {
                 incidentTracker_.clearAll();
                 driverAutopilot_.reset();
             }
             prevGamePhase_ = state->gamePhase;
+        }
 
-            bool replayActive = replayManager_.isReplayActive();
-            if (!replayActive) {
-                auto detected = incidentDetector_.analyze(*state);
-                if (!detected.empty()) {
-                    state->newIncidents.insert(state->newIncidents.end(),
-                        detected.begin(), detected.end());
-                }
-                incidentTracker_.update(*state);
-                cameraAutopilot_.onFlagChanged(state->isFullCourseYellow);
-            }
+        // Independent native incident samples must be consumed even between
+        // REST standings polls. The camera/autopilot path below keeps its
+        // original cadence. Never analyze the cached UI copy of a SHM impact.
+        auto nativeSample = reader_->takeIncidentSample();
+        GameState* detectionState = reader_->usesIndependentIncidentSamples()
+            ? (nativeSample ? &*nativeSample : nullptr)
+            : (state ? &*state : nullptr);
+        const bool replayActive = replayManager_.isReplayActive();
 
-            if (!replayManager_.isReplayActive()) {
-                driverAutopilot_.tick(deltaTime, *state, incidentTracker_, favoritesManager_);
-            }
-
-            if (!cfg.replay.autoReplayEnabled) {
-                replayManager_.clearQueue();
-            }
-
-            if (!replayActive && cfg.replay.autoReplayEnabled) {
-                auto queueReplay = [&](const Incident& inc) {
+        if (!cfg.replay.autoReplayEnabled) replayManager_.clearQueue();
+        if (detectionState && !replayActive) {
+            auto detected = incidentDetector_.analyze(*detectionState);
+            detectionState->newIncidents.insert(detectionState->newIncidents.end(),
+                detected.begin(), detected.end());
+            incidentTracker_.update(*detectionState);
+            if (cfg.replay.autoReplayEnabled) {
+                for (const auto& inc : detectionState->newIncidents) {
+                    if (inc.type != IncidentType::ACCIDENT ||
+                        !accidentShown(cfg.replay, inc.severity)) continue;
                     ReplayIncidentEvent ev;
                     ev.driverId = inc.driverId;
                     ev.gameTime = inc.gameTime;
-                    ev.driverName = "";
                     ev.priority = inc.replayPriority;
-                    if (auto d = driverListManager_.getById(inc.driverId)) {
-                        ev.driverName = d->name;
-                    }
+                    if (auto d = driverListManager_.getById(inc.driverId)) ev.driverName = d->name;
                     replayManager_.queueIncident(ev);
-                };
-                for (const auto& inc : state->newIncidents) {
-                    if (inc.type == IncidentType::ACCIDENT &&
-                        accidentShown(cfg.replay, inc.severity)) {
-                        queueReplay(inc);
-                    }
                 }
             }
+        }
+        if (state && !replayActive) {
+            cameraAutopilot_.onFlagChanged(state->isFullCourseYellow);
+            driverAutopilot_.tick(deltaTime, *state, incidentTracker_, favoritesManager_);
         }
 
         replayManager_.setConfig(cfg.replay);
