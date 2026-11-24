@@ -152,3 +152,53 @@ TEST_CASE("Hybrid keeps REST classification when SHM has an older position") {
     CHECK(rest.drivers[0].gapLeader==doctest::Approx(12.0f));
     CHECK_FALSE(rest.drivers[0].lapsBehindLeader.has_value());
 }
+
+TEST_CASE("Hybrid rejects a reused slot occupied by a different driver") {
+    GameState rest, shm;
+    rest.drivers.push_back(makeDriver(7, "Bob"));
+    shm.drivers.push_back(makeDriver(7, "Alice"));
+    fillShm(shm.drivers.front());
+    shm.drivers.front().hasImpact = true;
+    CHECK(HybridReader::mergeTelemetry(rest, shm) == 0);
+    CHECK_FALSE(rest.drivers.front().hasImpact);
+    CHECK(rest.drivers.front().batteryPercent == 0.0f);
+}
+
+TEST_CASE("Hybrid resolves unique name fallback and translates slot resets") {
+    GameState rest, shm;
+    rest.drivers.push_back(makeDriver(7, "Alice"));
+    shm.drivers.push_back(makeDriver(7, "Bob"));
+    shm.drivers.push_back(makeDriver(8, "Alice"));
+    fillShm(shm.drivers[1]);
+    shm.slotResets.push_back(8);
+    REQUIRE(HybridReader::mergeTelemetry(rest, shm) == 1);
+    REQUIRE(rest.slotResets.size() == 1);
+    CHECK(rest.slotResets[0] == 7);
+    CHECK(rest.drivers[0].batteryPercent == doctest::Approx(78.5f));
+}
+
+TEST_CASE("Hybrid rejects ambiguous name fallback and reserves exact matches") {
+    GameState rest, shm;
+    rest.drivers.push_back(makeDriver(7, "Alice"));
+    rest.drivers.push_back(makeDriver(8, "Alice"));
+    shm.drivers.push_back(makeDriver(8, "Alice"));
+    fillShm(shm.drivers[0]);
+    REQUIRE(HybridReader::mergeTelemetry(rest, shm) == 1);
+    CHECK(rest.drivers[0].batteryPercent == 0.0f);
+    CHECK(rest.drivers[1].batteryPercent == doctest::Approx(78.5f));
+}
+
+TEST_CASE("Hybrid never enriches standings with a divergent session clock") {
+    GameState rest, shm;
+    rest.gameTime = 100.0f;
+    shm.gameTime = 90.0f;
+    rest.drivers.push_back(makeDriver(7, "Alice"));
+    shm.drivers.push_back(makeDriver(7, "Alice"));
+    fillShm(shm.drivers[0]);
+    shm.drivers[0].hasImpact = true;
+    CHECK(HybridReader::mergeTelemetry(rest, shm) == 0);
+    CHECK_FALSE(rest.drivers[0].hasImpact);
+    shm.gameTime = 99.0f;
+    CHECK(HybridReader::mergeTelemetry(rest, shm) == 1);
+    CHECK(rest.drivers[0].hasImpact);
+}

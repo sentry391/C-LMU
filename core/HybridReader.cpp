@@ -7,6 +7,9 @@
 #include <iostream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <algorithm>
+#include <cmath>
 
 HybridReader::HybridReader(std::unique_ptr<RESTReader> primary,
 #ifdef HAVE_LMU_SDK
@@ -128,7 +131,7 @@ std::optional<GameState> HybridReader::poll() {
             // REST snapshot is absent or they agree within a tick tolerance;
             // a wild divergence means the feeds belong to different sessions
             // and must not be mixed (L8).
-            if (tel->gameTime > 0.0f &&
+            if (matched > 0 && tel->gameTime > 0.0f &&
                 (state->gameTime <= 0.0f ||
                  (tel->gameTime > state->gameTime - 5.0f &&
                   tel->gameTime < state->gameTime + 5.0f))) {
@@ -142,29 +145,69 @@ std::optional<GameState> HybridReader::poll() {
 }
 
 int HybridReader::mergeTelemetry(GameState& primary, const GameState& telemetry) {
-    // Index SHM telemetry drivers by id (mID == REST slotId for LMU) and by
-    // name as a fallback when the ids do not line up (e.g. spectator/garage
-    // slots): a driver is only matched by name if no id matched it, so stale
-    // slot telemetry can never leak onto a different driver.
+    // If both clocks are known, refuse to mix snapshots from different
+    // session/replay times. Keep REST standings available on rejection.
+    if (!std::isfinite(primary.gameTime) || !std::isfinite(telemetry.gameTime)) return 0;
+    if (primary.gameTime > 0 && telemetry.gameTime > 0 &&
+        std::abs(primary.gameTime - telemetry.gameTime) >= 5.0f) return 0;
+
+    // Only unique IDs/names are eligible; duplicate keys are ambiguous.
     std::unordered_map<int, const DriverInfo*> byId;
     std::unordered_map<std::string, const DriverInfo*> byName;
-    for (const auto& d : telemetry.drivers) {
-        if (d.id > 0) byId[d.id] = &d;
-        if (!d.name.empty()) byName[d.name] = &d;
+    std::unordered_map<std::string, size_t> primaryNames;
+    std::unordered_map<int, size_t> primaryIds;
+    for (const auto& d : primary.drivers) {
+        ++primaryIds[d.id];
+        if (!d.name.empty()) ++primaryNames[d.name];
     }
-    if (byId.empty() && byName.empty()) return 0;
+    for (const auto& d : telemetry.drivers) {
+        if (d.id > 0) {
+            auto [it, inserted] = byId.emplace(d.id, &d);
+            if (!inserted) it->second = nullptr;
+        }
+        if (!d.name.empty()) {
+            auto [it, inserted] = byName.emplace(d.name, &d);
+            if (!inserted) it->second = nullptr;
+        }
+    }
+    // Reserve exact, identity-compatible matches first. Never attribute an
+    // SHM record to two REST drivers, even when names/slots are duplicated.
+    std::unordered_map<int, const DriverInfo*> exact;
+    std::unordered_set<const DriverInfo*> used;
+    for (const auto& d : primary.drivers) {
+        if (d.id <= 0 || primaryIds[d.id] != 1) continue;
+        auto it = byId.find(d.id);
+        if (it == byId.end() || !it->second) continue;
+        const auto* candidate = it->second;
+        if (!d.name.empty() && !candidate->name.empty() && d.name != candidate->name)
+            continue;
+        exact.emplace(d.id, candidate);
+        used.insert(candidate);
+    }
 
     int merged = 0;
     for (auto& d : primary.drivers) {
+        if (primaryIds[d.id] != 1) continue;
         const DriverInfo* s = nullptr;
-        auto it = byId.find(d.id);
-        if (it != byId.end()) {
+        if (auto it = exact.find(d.id); it != exact.end()) {
             s = it->second;
-        } else {
+        } else if (!d.name.empty() && primaryNames[d.name] == 1) {
             auto itn = byName.find(d.name);
-            if (itn != byName.end()) s = itn->second;
+            if (itn != byName.end() && itn->second && !used.count(itn->second)) {
+                s = itn->second;
+                used.insert(s);
+            }
         }
         if (!s) continue;
+
+        // Translate SHM slot-reset notifications into REST IDs (the IDs
+        // used by IncidentDetector and all broadcast commands).
+        if (std::find(telemetry.slotResets.begin(), telemetry.slotResets.end(), s->id)
+                != telemetry.slotResets.end() &&
+            std::find(primary.slotResets.begin(), primary.slotResets.end(), d.id)
+                == primary.slotResets.end()) {
+            primary.slotResets.push_back(d.id);
+        }
 
         // Speed: SHM derives it from telemetry vector (m/s->km/h), prefer it.
         if (s->hasSpeed) {
