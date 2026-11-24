@@ -132,13 +132,19 @@ void WebSocketReader::disconnect() {
     connected_ = false;
 
     if (hWebSocket_) {
+        // Initiate close to cancel a blocking receive. The receive thread owns
+        // final socket-handle cleanup when it wakes up.
         WinHttpWebSocketClose(hWebSocket_,
             WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
-        hWebSocket_ = nullptr;
     }
 
     if (receiveThread_.joinable()) {
         receiveThread_.join();
+    }
+
+    if (hWebSocket_) {
+        WinHttpCloseHandle(hWebSocket_);
+        hWebSocket_ = nullptr;
     }
 
     if (hSession_) {
@@ -197,8 +203,8 @@ void WebSocketReader::receiveLoop() {
             connected_ = false;
             pendingMessage.clear();
             if (hWebSocket_) {
-                WinHttpWebSocketClose(hWebSocket_,
-                    WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
+                // Release the socket handle after receive has completed or failed.
+                WinHttpCloseHandle(hWebSocket_);
                 hWebSocket_ = nullptr;
             }
             if (hSession_) {
