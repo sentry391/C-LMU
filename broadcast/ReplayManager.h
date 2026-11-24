@@ -54,11 +54,12 @@ public:
     void queueIncident(const ReplayIncidentEvent& event);
     void clearQueue() { queue_.clear(); }
     void triggerManualReplay(float secondsBack, int driverId = -1, int cameraId = 4);
-    void triggerIncidentReplay(int driverId, float gameTime, int cameraId = 4);
+    void triggerIncidentReplay(int driverId, float gameTime, int cameraId = 4,
+                               const std::string& driverName = {});
     void repeatLastManualReplay();
     void abortReplay();
 
-    bool hasLastManualReplay() const { return lastManualEvent_.driverId >= 0; }
+    bool hasLastManualReplay() const { return hasLastManualEvent_; }
 
     void setEnabled(bool e) { config_.enabled = e; }
     bool isEnabled() const { return config_.enabled; }
@@ -97,6 +98,7 @@ private:
     ReplayIncidentEvent currentEvent_;
     std::optional<ReplayIncidentEvent> pendingManualEvent_;
     ReplayIncidentEvent lastManualEvent_;
+    bool hasLastManualEvent_ = false;
     bool driverAutopilotWasEnabled_ = false;
     bool cameraAutopilotWasEnabled_ = false;
 

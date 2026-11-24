@@ -264,6 +264,7 @@ struct Incident {
     // events (spin/damage/stopped) that accompanied it are listed here and
     // never replace the primary category.
     std::vector<IncidentType> modifiers;
+    std::string driverName; // identity captured when the incident was detected
 };
 
 struct CameraDef {

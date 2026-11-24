@@ -36,7 +36,7 @@ public:
                 float deltaTime,
                 const GameState* gameState = nullptr);
 
-    void setOnTriggerReplay(std::function<void(int, float)> fn) { onTriggerReplay_ = fn; }
+    void setOnTriggerReplay(std::function<void(int, float, const std::string&)> fn) { onTriggerReplay_ = fn; }
     void setOnFocusDriver(std::function<void(int)> fn) { onFocusDriver_ = fn; }
     void setOnSetAnchored(std::function<void(int)> fn) { onSetAnchored_ = fn; }
 
@@ -52,7 +52,7 @@ private:
     CameraSystem* camSystem_;
     ReplayManager* replayManager_;
 
-    std::function<void(int, float)> onTriggerReplay_;
+    std::function<void(int, float, const std::string&)> onTriggerReplay_;
     std::function<void(int)> onFocusDriver_;
     std::function<void(int)> onSetAnchored_;
 

@@ -29,6 +29,7 @@ public:
     virtual bool focusDriver(int slotId) { return false; }
     // Optional identity guard for drivers whose public IDs differ from the command API.
     virtual bool canFocusDriver(int, const std::string& = {}) const { return true; }
+    virtual std::string getDriverIdentity(int) const { return {}; }
 
     // Set camera by type and track side group
     // cameraType: 1=onboard(capó), 2=bumper, 3=swingman, 4=TV1

@@ -675,7 +675,7 @@ void MainOverlay::renderIncidentTable(const std::vector<Incident>& incidents) {
             ImGui::PushStyleColor(ImGuiCol_Button, btnColor);
             if (ImGui::SmallButton("REPLAY")) {
                 if (onTriggerReplay_)
-                    onTriggerReplay_(inc.driverId, inc.gameTime);
+                    onTriggerReplay_(inc.driverId, inc.gameTime, inc.driverName);
             }
             ImGui::PopStyleColor();
 

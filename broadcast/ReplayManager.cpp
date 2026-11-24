@@ -231,7 +231,8 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
                 // pitting / towed / DNF by now), so never abort based on live
                 // status. Just apply the focus when a specific driver was asked.
                 if (currentEvent_.driverId >= 0 &&
-                    (!reader_ || !traceCommand("focus_driver", currentEvent_.driverId,
+                    (!reader_ || !reader_->canFocusDriver(currentEvent_.driverId, currentEvent_.driverName) ||
+                     !traceCommand("focus_driver", currentEvent_.driverId,
                         [&] { return reader_->focusDriver(currentEvent_.driverId); }))) {
                     startupCommandFailed_ = true;
                     timer_ = 0.0f;
@@ -267,7 +268,8 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
             focusRefreshTimer_ += deltaTime;
             if (focusRefreshTimer_ >= FOCUS_REFRESH_INTERVAL) {
                 focusRefreshTimer_ = 0.0f;
-                if (currentEvent_.driverId >= 0 && reader_) {
+                if (currentEvent_.driverId >= 0 && reader_ &&
+                    reader_->canFocusDriver(currentEvent_.driverId, currentEvent_.driverName)) {
                     traceCommand("refresh_driver", currentEvent_.driverId,
                         [&] { return reader_->focusDriver(currentEvent_.driverId); });
                 }
@@ -340,7 +342,8 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
 
 bool ReplayManager::applyReplayCamera() {
     if (currentEvent_.driverId < 0) return true; // No particular driver requested.
-    if (!reader_) return false;
+    if (!reader_ || !reader_->canFocusDriver(currentEvent_.driverId, currentEvent_.driverName))
+        return false;
     if (!camSystem_) {
         return traceCommand("replay_camera", currentEvent_.cameraId, [&] {
             return reader_->sendCameraCommand(currentEvent_.cameraId, currentEvent_.driverId);
@@ -431,26 +434,29 @@ void ReplayManager::triggerManualReplay(float secondsBack, int driverId, int cam
     // the playback point moves toward live and can overrun the available replay
     // data, cutting the replay short.
     event.gameTime = (std::max)(0.0f, currentGameTime_ - secondsBack);
-    event.driverName = "";
+    event.driverName = reader_ && driverId >= 0 ? reader_->getDriverIdentity(driverId) : "";
     event.applyLeadIn = false; // exact rewind, never add the incident offset
     event.origin = ReplayRequestOrigin::ManualRewind;
     lastManualEvent_ = event;
+    hasLastManualEvent_ = true;
     beginReplay(event);
 }
 
-void ReplayManager::triggerIncidentReplay(int driverId, float gameTime, int cameraId) {
+void ReplayManager::triggerIncidentReplay(int driverId, float gameTime, int cameraId,
+                                          const std::string& driverName) {
     ReplayIncidentEvent event;
     event.driverId = driverId;
     event.cameraId = cameraId;
     event.gameTime = gameTime;
-    event.driverName = "";
+    event.driverName = driverName.empty() && reader_ ? reader_->getDriverIdentity(driverId) : driverName;
     event.origin = ReplayRequestOrigin::SelectedIncident;
     lastManualEvent_ = event;
+    hasLastManualEvent_ = true;
     beginReplay(event);
 }
 
 void ReplayManager::repeatLastManualReplay() {
-    if (lastManualEvent_.driverId < 0) return;
+    if (!hasLastManualEvent_) return;
     auto event = lastManualEvent_;
     event.origin = ReplayRequestOrigin::RepeatLast;
     beginReplay(event);

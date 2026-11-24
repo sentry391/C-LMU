@@ -599,6 +599,12 @@ std::optional<int> HybridReader::resolveCommandId(int driverId, const std::strin
 bool HybridReader::canFocusDriver(int driverId, const std::string& expectedName) const {
     return resolveCommandId(driverId, expectedName).has_value();
 }
+std::string HybridReader::getDriverIdentity(int driverId) const {
+    if (!lastShm_) return {};
+    const auto d = std::find_if(lastShm_->drivers.begin(), lastShm_->drivers.end(),
+        [&](const DriverInfo& row) { return row.id == driverId; });
+    return d != lastShm_->drivers.end() ? d->name : std::string{};
+}
 bool HybridReader::supportsReplay() const {
     return usesIndependentIncidentSamples() ? restFresh() : (rest_ && rest_->isConnected());
 }

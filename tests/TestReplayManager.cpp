@@ -13,6 +13,11 @@ public:
     bool cameraOk = true;
     int focusCalls = 0;
     int cameraCalls = 0;
+    std::string identity = "Alice";
+    bool canFocusDriver(int, const std::string& expected = {}) const override {
+        return expected.empty() || expected == identity;
+    }
+    std::string getDriverIdentity(int) const override { return identity; }
     bool connect() override { return true; }
     void disconnect() override {}
     bool isConnected() const override { return true; }
@@ -240,4 +245,40 @@ TEST_CASE("Replay request source distinguishes automatic, selected and repeat") 
     CHECK(replay.getCurrentEvent()->origin == ReplayRequestOrigin::RepeatLast);
     CHECK(replay.getCurrentEvent()->applyLeadIn);
     CHECK(replay.getCurrentEvent()->gameTime == doctest::Approx(95.0f));
+}
+
+TEST_CASE("Replay revalidates the original driver identity after activation") {
+    FakeReplayReader reader;
+    ReplayManager replay;
+    replay.setReader(&reader);
+    replay.triggerIncidentReplay(7,100.0f,4,"Alice");
+    replay.tick(1.1f, GameState{});
+    replay.tick(0.2f, GameState{});
+    REQUIRE(replay.getState()==ReplayState::FOCUSING);
+    reader.identity="Bob";
+    replay.tick(0.2f, GameState{});
+    CHECK(reader.focusCalls==0);
+    CHECK(reader.cameraCalls==0);
+    CHECK(replay.getState()==ReplayState::FOCUSING);
+    reader.identity="Alice";
+    replay.tick(0.6f, GameState{});
+    CHECK(reader.focusCalls==1);
+}
+TEST_CASE("Selected historical incident refuses reused slot") {
+    FakeReplayReader reader;
+    reader.identity="Bob";
+    ReplayManager replay;
+    replay.setReader(&reader);
+    replay.triggerIncidentReplay(7,100.0f,4,"Alice");
+    CHECK(replay.getState()==ReplayState::IDLE);
+    CHECK(reader.toggles==0);
+}
+TEST_CASE("Manual rewind without a particular driver can be repeated") {
+    FakeReplayReader reader;
+    ReplayManager replay;
+    replay.setReader(&reader);
+    replay.triggerManualReplay(5);
+    CHECK(replay.hasLastManualReplay());
+    REQUIRE(replay.getCurrentEvent());
+    CHECK(replay.getCurrentEvent()->driverId==-1);
 }

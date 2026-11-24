@@ -286,9 +286,9 @@ void Application::initSystems() {
         if (reader_) reader_->focusCamera(cameraType, trackSideGroup, 0);
     });
 
-    mainOverlay_.setOnTriggerReplay([&](int driverId, float gameTime) {
+    mainOverlay_.setOnTriggerReplay([&](int driverId, float gameTime, const std::string& driverName) {
         if (configManager_.get().replay.enabled) {
-            replayManager_.triggerIncidentReplay(driverId, gameTime);
+            replayManager_.triggerIncidentReplay(driverId, gameTime, 4, driverName);
         }
     });
 
@@ -388,6 +388,12 @@ void Application::mainLoop() {
             auto detected = incidentDetector_.analyze(*detectionState);
             detectionState->newIncidents.insert(detectionState->newIncidents.end(),
                 detected.begin(), detected.end());
+            for (auto& inc : detectionState->newIncidents) {
+                if (!inc.driverName.empty()) continue;
+                for (const auto& d : detectionState->drivers) {
+                    if (d.id == inc.driverId) { inc.driverName = d.name; break; }
+                }
+            }
             incidentTracker_.update(*detectionState);
             if (cfg.replay.autoReplayEnabled) {
                 for (const auto& inc : detectionState->newIncidents) {
@@ -400,9 +406,7 @@ void Application::mainLoop() {
                     // Use the identity from the exact native incident sample,
                     // not the slower UI snapshot. Retain the recorded incident
                     // even if no verified REST target is currently available.
-                    for (const auto& d : detectionState->drivers) {
-                        if (d.id == inc.driverId) { ev.driverName = d.name; break; }
-                    }
+                    ev.driverName = inc.driverName;
                     if (reader_->supportsReplay() && reader_->canFocusDriver(ev.driverId, ev.driverName))
                         replayManager_.queueIncident(ev);
                 }

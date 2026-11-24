@@ -37,6 +37,7 @@ public:
     bool sendCameraCommand(int cameraId, int driverId) override;
     bool focusDriver(int slotId) override;
     bool canFocusDriver(int driverId, const std::string& expectedName = {}) const override;
+    std::string getDriverIdentity(int driverId) const override;
     bool focusCamera(int cameraType, int trackSideGroup, int shouldAdvance = 0) override;
     bool toggleReplayMode() override;
     bool isReplayActive() override;
