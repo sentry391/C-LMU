@@ -5,7 +5,6 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
-#include <functional>
 #include <chrono>
 #include <cstdint>
 
@@ -41,6 +40,9 @@ public:
     // performs its own dedupe on mCurrentET instead.
     std::optional<GameState> processSnapshot(const SharedMemoryObjectOut& snap,
                                              bool forceProcess = false);
+    // Testable change detection for the current SDK's lock-protected polling.
+    static bool hasChangedSnapshot(const SharedMemoryObjectOut& previous,
+                                   const SharedMemoryObjectOut& current);
 
 private:
     // Occupant fingerprint of a slot. Primary key is mSteamID (stable for
@@ -57,8 +59,7 @@ private:
     void* hEvent_ = nullptr;   // LMU_Data_Event (native wake-up signal)
     bool mapWritable_ = false;
     bool connected_ = false;
-    std::function<bool()> waitForUpdate_; // current SDK update gate, owns waiter
-    bool syncEnabled_ = false; // native lock + event + writable mapping available
+    bool syncEnabled_ = false; // simulator's native lock is available
     SharedMemoryLayout* layout_ = nullptr;
     std::unique_ptr<SharedMemoryLock> lock_; // LMU_SharedMemoryLockData
 
@@ -68,6 +69,8 @@ private:
     std::unique_ptr<SharedMemoryObjectOut> copied_;
     std::string connectionError_;
     std::uint64_t receivedFrames_ = 0;
+    std::uint64_t pollAttempts_ = 0;
+    std::uint64_t lockBusyCount_ = 0;
     std::chrono::steady_clock::time_point lastFrameAt_{};
     int lastTelemetryVehicles_ = 0;
     long lastGameVersion_ = 0;

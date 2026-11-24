@@ -151,13 +151,9 @@ bool SHMReader::connect() {
     // are only used when they actually exist AND the mapping is writable so we
     // can consume the event flags; otherwise we degrade to direct reads.
 #if defined(LMU_SHARED_MEMORY_HOLD_EVENT) && defined(LMU_SHARED_MEMORY_DATA_EVENT)
-    auto waiter = SharedMemoryUpdateWaiter::MakeSharedMemoryUpdateWaiter();
-    if (!waiter.has_value()) {
-        connectionError_ = "Hold/Data events unavailable";
-        std::cerr << "[SHMReader] " << connectionError_ << "\n";
-        disconnect();
-        return false;
-    }
+    // The SDK's event sequence is intended for a continuously waiting reader.
+    // A sporadic UI-thread poll can miss it. Read under the same native lock
+    // instead, and detect new bytes relative to the last accepted snapshot.
     auto lock = SharedMemoryLock::MakeSharedMemoryLock();
     if (!lock.has_value()) {
         connectionError_ = "Native lock unavailable";
@@ -165,11 +161,9 @@ bool SHMReader::connect() {
         disconnect();
         return false;
     }
-    auto gate = std::make_shared<SharedMemoryUpdateWaiter>(std::move(*waiter));
-    waitForUpdate_ = [gate] { return gate->WaitForNextFrame(0); };
     lock_ = std::make_unique<SharedMemoryLock>(std::move(*lock));
     syncEnabled_ = true;
-    std::cerr << "[SHMReader] Current SDK update gate + native lock enabled\n";
+    std::cerr << "[SHMReader] Current SDK native lock polling enabled\n";
 #else
     if (mapWritable_) {
         hEvent_ = OpenEventA(SYNCHRONIZE, FALSE, LMU_SHARED_MEMORY_EVENT);
@@ -215,6 +209,7 @@ bool SHMReader::connect() {
     }
 
     lastGameVersion_ = copied_->generic.gameVersion;
+    lastTelemetryVehicles_ = copied_->telemetry.activeVehicles;
     connected_ = true;
     return true;
 }
@@ -223,12 +218,13 @@ void SHMReader::disconnect() {
     if (layout_)  { UnmapViewOfFile(layout_);  layout_ = nullptr; }
     if (hMapFile_) { CloseHandle(hMapFile_); hMapFile_ = nullptr; }
     if (hEvent_)  { CloseHandle(hEvent_);     hEvent_ = nullptr; }
-    waitForUpdate_ = {};
     lock_.reset(); // SharedMemoryLock dtor closes its handles
     connected_ = false;
     syncEnabled_ = false;
     mapWritable_ = false;
     receivedFrames_ = 0;
+    pollAttempts_ = 0;
+    lockBusyCount_ = 0;
     lastFrameAt_ = {};
     lastTelemetryVehicles_ = 0;
     lastGameVersion_ = 0;
@@ -239,14 +235,20 @@ std::string SHMReader::getSourceName() const { return "SharedMemory(" + mapName_
 
 std::string SHMReader::getSharedMemoryStatus() const {
     if (!connected_) return connectionError_.empty() ? "Disconnected" : "Disconnected: " + connectionError_;
+#if defined(LMU_SHARED_MEMORY_HOLD_EVENT) && defined(LMU_SHARED_MEMORY_DATA_EVENT)
+    const std::string mode = syncEnabled_ ? "native lock polling" : "degraded";
+#else
     const std::string mode = syncEnabled_ ? "native sync" : "degraded";
-    if (receivedFrames_ == 0) return "Mapped; awaiting first frame (" + mode + ")";
+#endif
+    const std::string details = ", polls=" + std::to_string(pollAttempts_) +
+        ", lock_busy=" + std::to_string(lockBusyCount_) +
+        ", telemetry_slots=" + std::to_string(lastTelemetryVehicles_) +
+        ", game_version=" + std::to_string(lastGameVersion_);
+    if (receivedFrames_ == 0) return "Mapped; awaiting changed snapshot (" + mode + ")" + details;
     const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - lastFrameAt_).count();
     return std::string(age > 2000 ? "Stale" : "Receiving") + " (" + mode + "), frames=" +
-        std::to_string(receivedFrames_) + ", age_ms=" + std::to_string(age) +
-        ", telemetry_slots=" + std::to_string(lastTelemetryVehicles_) +
-        ", game_version=" + std::to_string(lastGameVersion_);
+        std::to_string(receivedFrames_) + ", age_ms=" + std::to_string(age) + details;
 }
 
 std::optional<GameState> SHMReader::processReceivedSnapshot(bool forceProcess) {
@@ -260,13 +262,41 @@ std::optional<GameState> SHMReader::processReceivedSnapshot(bool forceProcess) {
     return state;
 }
 
+bool SHMReader::hasChangedSnapshot(const SharedMemoryObjectOut& previous,
+                                   const SharedMemoryObjectOut& current) {
+    const auto& a = previous.scoring.scoringInfo;
+    const auto& b = current.scoring.scoringInfo;
+    const auto& ta = previous.telemetry;
+    const auto& tb = current.telemetry;
+    // Reject implausible counts before using them as array lengths.
+    if (b.mNumVehicles < 0 || b.mNumVehicles > MAX_VEHICLES ||
+        tb.activeVehicles > MAX_VEHICLES || !std::isfinite(b.mCurrentET)) return false;
+    if (a.mCurrentET != b.mCurrentET || a.mNumVehicles != b.mNumVehicles ||
+        a.mSession != b.mSession || a.mGamePhase != b.mGamePhase ||
+        a.mSessionTimeRemaining != b.mSessionTimeRemaining ||
+        a.mYellowFlagState != b.mYellowFlagState ||
+        ta.activeVehicles != tb.activeVehicles) return true;
+    // Scoring and telemetry may publish independently at the same session ET.
+    // Compare occupied records, including latched impact fields, without
+    // relying on the transient event queue or process-local pointers.
+    if (b.mNumVehicles > 0 &&
+        std::memcmp(previous.scoring.vehScoringInfo, current.scoring.vehScoringInfo,
+            static_cast<size_t>(b.mNumVehicles) * sizeof(VehicleScoringInfoV01)) != 0) return true;
+    return tb.activeVehicles > 0 &&
+        std::memcmp(ta.telemInfo, tb.telemInfo,
+            static_cast<size_t>(tb.activeVehicles) * sizeof(TelemInfoV01)) != 0;
+}
+
 bool SHMReader::captureSnapshot() {
     if (!syncEnabled_ || !layout_ || !lock_) return false;
 #if defined(LMU_SHARED_MEMORY_HOLD_EVENT) && defined(LMU_SHARED_MEMORY_DATA_EVENT)
-    // Use the SDK's ordered hold/data gate without blocking the UI on an event.
-    if (!waitForUpdate_ || !waitForUpdate_()) return false;
-    if (!lock_->TryLockSpin()) return false;
-    const bool updated = hasScoringOrTelemetryUpdate(layout_->data);
+    // Keep reads synchronized, even when the event pulses fall between polls.
+    // Never write the game's data or event queue.
+    if (!lock_->TryLockSpin()) {
+        ++lockBusyCount_;
+        return false;
+    }
+    const bool updated = hasChangedSnapshot(*copied_, layout_->data);
     if (updated) copySnapshotUnconditional(*copied_, layout_->data);
     lock_->Unlock();
     return updated;
@@ -306,11 +336,16 @@ void SHMReader::clearConsumedEvents() {
 
 std::optional<GameState> SHMReader::poll() {
     if (!connected_ || !layout_) return std::nullopt;
+    ++pollAttempts_;
 
     if (syncEnabled_) {
         // Native path: atomic capture under the lock + event-flag newness gate.
         if (!captureSnapshot()) return std::nullopt; // no new publish
+#if defined(LMU_SHARED_MEMORY_HOLD_EVENT) && defined(LMU_SHARED_MEMORY_DATA_EVENT)
+        return processReceivedSnapshot(true); // actual changes replace event gating
+#else
         return processReceivedSnapshot();
+#endif
     }
 
     // Degraded path (native lock/event unavailable) — H1: no lock exists to

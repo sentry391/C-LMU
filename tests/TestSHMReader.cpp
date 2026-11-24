@@ -371,3 +371,26 @@ TEST_CASE("SHMReader - current SDK event queue accepts updates in arbitrary posi
     CHECK(reader.processSnapshot(*snap).has_value());
 }
 #endif
+
+TEST_CASE("SHMReader locked polling rejects unchanged records but detects telemetry at the same ET") {
+    SnapBox before;
+    putDriver(*before, 0, 1, "Alice", "Car A", 111, 0.0, 0.0);
+    before->telemetry.activeVehicles = 1;
+    SnapBox after;
+    *after = *before;
+    CHECK_FALSE(SHMReader::hasChangedSnapshot(*before, *after));
+    after->telemetry.telemInfo[0].mElapsedTime += 0.01;
+    CHECK(SHMReader::hasChangedSnapshot(*before, *after));
+    *after = *before;
+    after->telemetry.telemInfo[0].mLastImpactET = 100.0;
+    after->telemetry.telemInfo[0].mLastImpactMagnitude = 0.6;
+    CHECK(SHMReader::hasChangedSnapshot(*before, *after));
+    *after = *before;
+    after->scoring.scoringInfo.mCurrentET += 0.1;
+    CHECK(SHMReader::hasChangedSnapshot(*before, *after));
+    after->telemetry.activeVehicles = 105;
+    CHECK_FALSE(SHMReader::hasChangedSnapshot(*before, *after));
+    *after = *before;
+    after->scoring.scoringInfo.mNumVehicles = -1;
+    CHECK_FALSE(SHMReader::hasChangedSnapshot(*before, *after));
+}
