@@ -394,7 +394,9 @@ void Application::mainLoop() {
                 cameraAutopilot_.onFlagChanged(state->isFullCourseYellow);
             }
 
-            driverAutopilot_.tick(deltaTime, *state, incidentTracker_, favoritesManager_);
+            if (!replayManager_.isReplayActive()) {
+                driverAutopilot_.tick(deltaTime, *state, incidentTracker_, favoritesManager_);
+            }
 
             if (!cfg.replay.autoReplayEnabled) {
                 replayManager_.clearQueue();
@@ -424,17 +426,19 @@ void Application::mainLoop() {
         replayManager_.setConfig(cfg.replay);
         replayManager_.tick(deltaTime, state.value_or(GameState{}));
 
-        driverAutopilot_.setEnabled(cfg.driverAutopilotEnabled);
+        // Replay owns camera and driver selection throughout its transition states.
+        const bool replayOwnsControl = replayManager_.isReplayActive();
+        driverAutopilot_.setEnabled(cfg.driverAutopilotEnabled && !replayOwnsControl);
         driverAutopilot_.setSwitchInterval(cfg.driverAutopilotInterval);
         driverAutopilot_.setAccidentFocusEnabled(cfg.accidentFocusEnabled);
         driverAutopilot_.setMode(cfg.autopilotMode);
 
-        cameraAutopilot_.setEnabled(cfg.cameraAutopilotEnabled);
+        cameraAutopilot_.setEnabled(cfg.cameraAutopilotEnabled && !replayOwnsControl);
         cameraAutopilot_.setSwitchInterval(cfg.cameraAutopilotInterval);
         cameraAutopilot_.setMinSwitchCooldown(cfg.cameraMinSwitchCooldown);
 
         if (state) {
-            bool inReplay = replayManager_.isPlayingReplay();
+            bool inReplay = replayOwnsControl;
 
             if (!inReplay && targetDriverId_ < 0 && !anchoredCar_.isAnchored() &&
                 driverAutopilot_.isEnabled() && driverAutopilot_.getCurrentDriverId() >= 0) {
