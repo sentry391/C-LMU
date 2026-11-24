@@ -18,6 +18,7 @@ LMUBroadcastPlugin::LMUBroadcastPlugin()
       hMapDamage_(NULL), damageData_(nullptr), hDamageEvent_(NULL),
       version_(0), active_(false), currentTargetDriver_(-1)
 {
+    for (double& et : lastImpactET_) et = -1.0;
 }
 
 LMUBroadcastPlugin::~LMUBroadcastPlugin()
@@ -203,6 +204,7 @@ void LMUBroadcastPlugin::Unload()
 void LMUBroadcastPlugin::StartSession()
 {
     active_ = true;
+    for (double& et : lastImpactET_) et = -1.0;
     if (control_) strcpy_s(control_->statusMessage, "Session started");
 
     // Reset damage tracking
@@ -280,7 +282,7 @@ void LMUBroadcastPlugin::UpdateTelemetry(const TelemInfoV01& info)
     if (entry.mID != info.mID) {
         entry.mMaxImpactMagnitude = 0.0f;
         entry.mAccumulatedImpactMagnitude = 0.0f;
-        lastImpactET_[idx] = 0.0;
+        lastImpactET_[idx] = -1.0;
     }
     entry.mID = info.mID;
 
