@@ -99,10 +99,10 @@ bool WebSocketReader::connectInternal() {
 
     hWebSocket_ = WinHttpWebSocketCompleteUpgrade(hRequest, 0);
     WinHttpCloseHandle(hRequest);
+    hRequest = nullptr;
     WinHttpCloseHandle(hConnect);
 
     if (!hWebSocket_) {
-        WinHttpCloseHandle(hRequest);
         WinHttpCloseHandle(hSession_);
         hSession_ = nullptr;
         return false;
