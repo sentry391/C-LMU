@@ -357,4 +357,6 @@ struct GameState {
     // state (impact hysteresis, off-track episodes, damage, mechanical
     // cooldown, spin, episode cooldowns, stopped state).
     std::vector<int> slotResets;
+    // Acquisition gap/remap: re-seed detector histories before comparisons.
+    bool incidentDiscontinuity = false;
 };

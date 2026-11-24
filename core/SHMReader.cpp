@@ -229,6 +229,13 @@ void SHMReader::disconnect() {
     lastFrameAt_ = {};
     lastTelemetryVehicles_ = 0;
     lastGameVersion_ = 0;
+    lastImpactETByDriver_.clear();
+    accumulatedDamageByDriver_.clear();
+    maxImpactByDriver_.clear();
+    slotIdentity_.clear();
+    prevET_ = 0.0;
+    greenFlagET_ = 0.0;
+    lastGamePhase_ = -1;
 }
 
 bool SHMReader::isConnected() const { return connected_; }

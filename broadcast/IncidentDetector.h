@@ -18,6 +18,7 @@ public:
     std::vector<Incident> analyze(const GameState& state);
 
     void addDetector(std::unique_ptr<IDetector> detector);
+    void invalidateHistory();
 
 private:
     // Master activation gate (spec 2-6). Corrección de cabeceras oficiales:

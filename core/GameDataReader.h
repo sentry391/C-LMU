@@ -18,6 +18,11 @@ public:
     // standings. The caller consumes each sample at most once after poll().
     virtual bool usesIndependentIncidentSamples() const { return false; }
     virtual std::optional<GameState> takeIncidentSample() { return std::nullopt; }
+    virtual std::vector<GameState> takeIncidentSamples() {
+        std::vector<GameState> batch;
+        if (auto sample = takeIncidentSample()) batch.push_back(std::move(*sample));
+        return batch;
+    }
     virtual bool sendCameraCommand(int cameraId, int driverId) = 0;
 
     // Focus a specific driver without changing camera type

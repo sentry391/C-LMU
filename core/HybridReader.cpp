@@ -28,34 +28,34 @@ HybridReader::~HybridReader() {
 }
 
 bool HybridReader::connect() {
-    resetSampling();
-    warnedNoMatch_ = false;
-    lastMatchedDrivers_ = -1;
+    disconnect();
 #ifdef HAVE_LMU_SDK
-    telemetryConnected_ = shm_ && shm_->connect();
-    nextShmAttempt_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-#else
-    telemetryConnected_ = false;
+    if (shm_) {
+        nativeWorker_ = std::jthread([this](std::stop_token stop) { runNativeWorker(stop); });
+    }
 #endif
     if (rest_) rest_->setPollIntervalMs(usesIndependentIncidentSamples() ? 500 : 100);
     const bool restOk = rest_ && rest_->connect();
     restSampleAt_ = std::chrono::steady_clock::now();
     nextRestAttempt_ = restSampleAt_ + std::chrono::seconds(3);
-    return telemetryConnected_ || restOk;
+    return nativeQueue_.status().mapped || restOk;
 }
 
 void HybridReader::disconnect() {
-    resetSampling();
 #ifdef HAVE_LMU_SDK
-    if (shm_) shm_->disconnect();
+    // Join before resetting the queue or destroying the SHM reader.
+    if (nativeWorker_.joinable()) {
+        nativeWorker_.request_stop();
+        nativeWorker_.join();
+    }
 #endif
     if (rest_) rest_->disconnect();
-    telemetryConnected_ = false;
+    resetSampling();
     lastMatchedDrivers_ = -1;
 }
 
 bool HybridReader::isConnected() const {
-    return telemetryConnected_ || (rest_ && rest_->isConnected());
+    return nativeQueue_.status().mapped || (rest_ && rest_->isConnected());
 }
 
 std::string HybridReader::getSourceName() const {
@@ -72,13 +72,22 @@ bool HybridReader::restFresh() const {
 std::string HybridReader::getSharedMemoryStatus() const {
 #ifdef HAVE_LMU_SDK
     if (shm_) {
-        auto status = shm_->getSharedMemoryStatus();
+        const auto native = nativeQueue_.status();
+        auto status = native.description;
+        if (native.lastCapture != NativeSampleQueue::Clock::time_point{}) {
+            const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
+                NativeSampleQueue::Clock::now() - native.lastCapture).count();
+            status += ", worker_age_ms=" + std::to_string(age);
+        }
         status += ", REST=" + std::string(restFresh() ? "ready" :
             (rest_ && rest_->isConnected() ? "awaiting/stale" : "offline"));
         status += ", last_matched=" + std::to_string(lastMatchedDrivers_) +
                   ", command_ids=" + std::to_string(restFresh() ? commandIds_.size() : 0) +
                   ", incident_samples=" + std::to_string(incidentSamples_) +
-                  ", rejected_samples=" + std::to_string(rejectedSamples_);
+                  ", rejected_samples=" + std::to_string(rejectedSamples_) +
+                  ", worker_frames=" + std::to_string(native.captured) +
+                  ", queued=" + std::to_string(native.pending) +
+                  ", dropped=" + std::to_string(native.dropped);
         return status;
     }
 #endif
@@ -86,11 +95,12 @@ std::string HybridReader::getSharedMemoryStatus() const {
 }
 
 void HybridReader::resetSampling() {
+    nativeQueue_.reset();
     lastRest_.reset();
     lastShm_.reset();
-    incidentSample_.reset();
+    incidentSamplesPending_.clear();
+    nativeDiscontinuity_ = false;
     commandIds_.clear();
-    nextShmPoll_ = {};
     nextUiPublish_ = {};
     nextRestAttempt_ = {};
     restSampleAt_ = {};
@@ -98,6 +108,52 @@ void HybridReader::resetSampling() {
     incidentSamples_ = 0;
     rejectedSamples_ = 0;
 }
+
+#ifdef HAVE_LMU_SDK
+void HybridReader::runNativeWorker(std::stop_token stop) {
+    using Clock = NativeSampleQueue::Clock;
+    auto nextAttach = Clock::now();
+    auto lastCapture = nextAttach;
+    // This thread exclusively owns every SHMReader call. The UI never
+    // touches its Windows handles, private buffers or diagnostic counters.
+    try {
+        while (!stop.stop_requested()) {
+            const auto now = Clock::now();
+            if (!shm_->isConnected() && now >= nextAttach) {
+                nativeQueue_.markDiscontinuity();
+                shm_->connect();
+                nextAttach = Clock::now() + std::chrono::seconds(3);
+                lastCapture = Clock::now();
+            }
+            if (shm_->isConnected()) {
+                if (auto state = shm_->poll()) {
+                    lastCapture = Clock::now();
+                    nativeQueue_.publish(std::move(*state), lastCapture);
+                }
+                // A terminated simulator can leave the old mapping alive
+                // through our handle. Periodically release a long-stale map
+                // so a restarted game can be attached. Paused sessions may
+                // also be reattached; the first frame is reference-only.
+                if (Clock::now() - lastCapture > std::chrono::seconds(10)) {
+                    shm_->disconnect();
+                    nativeQueue_.markDiscontinuity();
+                    nextAttach = Clock::now() + std::chrono::seconds(3);
+                }
+            }
+            nativeQueue_.setStatus(shm_->getSharedMemoryStatus(), shm_->isConnected());
+            // No busy wait; do not perform catch-up bursts after delays.
+            std::this_thread::sleep_until(now + std::chrono::milliseconds(20));
+        }
+    } catch (const std::exception& ex) {
+        nativeQueue_.markDiscontinuity();
+        nativeQueue_.setStatus(std::string("Worker stopped: ") + ex.what(), false);
+        shm_->disconnect();
+        return;
+    }
+    shm_->disconnect();
+    nativeQueue_.setStatus("Native worker stopped", false);
+}
+#endif
 
 bool HybridReader::usesIndependentIncidentSamples() const {
 #ifdef HAVE_LMU_SDK
@@ -107,39 +163,18 @@ bool HybridReader::usesIndependentIncidentSamples() const {
 #endif
 }
 
-std::optional<GameState> HybridReader::takeIncidentSample() {
-    auto result = std::move(incidentSample_);
-    incidentSample_.reset();
+std::vector<GameState> HybridReader::takeIncidentSamples() {
+    std::vector<GameState> result;
+    result.swap(incidentSamplesPending_);
     return result;
 }
 
 std::optional<GameState> HybridReader::poll() {
-    incidentSample_.reset();
     if (!usesIndependentIncidentSamples())
         return rest_ && rest_->isConnected() ? rest_->poll() : std::nullopt;
 #ifdef HAVE_LMU_SDK
-    using Clock = std::chrono::steady_clock;
+    using Clock = NativeSampleQueue::Clock;
     auto now = Clock::now();
-    bool nativeChanged = false;
-    if (!telemetryConnected_ && shm_ && now >= nextShmAttempt_) {
-        telemetryConnected_ = shm_->connect();
-        nextShmAttempt_ = Clock::now() + std::chrono::seconds(3);
-    }
-    if (telemetryConnected_ && shm_ && now >= nextShmPoll_) {
-        nextShmPoll_ = now + std::chrono::milliseconds(20);
-        if (auto tel = shm_->poll()) {
-            lastShm_ = std::move(*tel);
-            shmSampleAt_ = Clock::now();
-            nativeChanged = true;
-            if (std::isfinite(lastShm_->gameTime) && lastShm_->gameTime >= 0.0f) {
-                incidentSample_ = nativeIncidentSample(*lastShm_);
-                ++incidentSamples_;
-            } else {
-                ++rejectedSamples_;
-            }
-        }
-    }
-
     // REST is optional for acquiring race information. Retry failed
     // metadata/command connections without closing the native mapping.
     now = Clock::now();
@@ -159,6 +194,28 @@ std::optional<GameState> HybridReader::poll() {
             lastRest_.reset();
             nextRestAttempt_ = Clock::now() + std::chrono::seconds(3);
         }
+    }
+    // Drain AFTER potentially blocking HTTP so samples acquired during the
+    // request are consumed in chronological order, not overwritten by latest.
+    auto batch = nativeQueue_.drain();
+    if (batch.discontinuity) {
+        nativeDiscontinuity_ = true;
+        lastShm_.reset();
+        commandIds_.clear();
+    }
+    const bool nativeChanged = !batch.samples.empty();
+    for (auto& entry : batch.samples) {
+        if (!std::isfinite(entry.state.gameTime) || entry.state.gameTime < 0.0f) {
+            ++rejectedSamples_;
+            nativeDiscontinuity_ = true;
+            continue;
+        }
+        auto incident = nativeIncidentSample(entry.state);
+        incident.incidentDiscontinuity = std::exchange(nativeDiscontinuity_, false);
+        incidentSamplesPending_.push_back(std::move(incident));
+        ++incidentSamples_;
+        shmSampleAt_ = entry.capturedAt;
+        lastShm_ = std::move(entry.state);
     }
     const bool metadataReady = restFresh();
     if (!metadataReady) commandIds_.clear();

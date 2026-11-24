@@ -314,3 +314,34 @@ TEST_CASE("Native incidents exclude scoring-only rows but preserve phase and slo
     CHECK(sample.gamePhase==5);
     CHECK(sample.slotResets[0]==9);
 }
+
+TEST_CASE("Native queue retains ordered samples and drains exactly once") {
+    NativeSampleQueue queue(3);
+    GameState a,b,c;
+    a.gameTime=1; b.gameTime=2; c.gameTime=3;
+    queue.publish(a); queue.publish(b); queue.publish(c);
+    auto batch=queue.drain();
+    REQUIRE(batch.samples.size()==3);
+    CHECK(batch.samples[0].state.gameTime==1);
+    CHECK(batch.samples[1].state.gameTime==2);
+    CHECK(batch.samples[2].state.gameTime==3);
+    CHECK_FALSE(batch.discontinuity);
+    CHECK(queue.drain().samples.empty());
+}
+TEST_CASE("Native queue bounds memory and explicitly marks overflow or remap") {
+    NativeSampleQueue queue(2);
+    GameState s;
+    s.gameTime=1; queue.publish(s);
+    s.gameTime=2; queue.publish(s);
+    s.gameTime=3; queue.publish(s);
+    auto batch=queue.drain();
+    REQUIRE(batch.samples.size()==2);
+    CHECK(batch.samples[0].state.gameTime==2);
+    CHECK(batch.discontinuity);
+    CHECK(queue.status().dropped==1);
+    queue.publish(s);
+    queue.markDiscontinuity();
+    CHECK(queue.drain().discontinuity);
+    CHECK(queue.status().dropped==2);
+    CHECK(queue.drain().samples.empty());
+}

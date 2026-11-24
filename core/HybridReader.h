@@ -5,6 +5,8 @@
 #include <chrono>
 #include <unordered_map>
 #include <cstdint>
+#include <thread>
+#include "NativeSampleQueue.h"
 
 class RESTReader;
 #ifdef HAVE_LMU_SDK
@@ -31,7 +33,7 @@ public:
 
     std::optional<GameState> poll() override;
     bool usesIndependentIncidentSamples() const override;
-    std::optional<GameState> takeIncidentSample() override;
+    std::vector<GameState> takeIncidentSamples() override;
     bool sendCameraCommand(int cameraId, int driverId) override;
     bool focusDriver(int slotId) override;
     bool canFocusDriver(int driverId, const std::string& expectedName = {}) const override;
@@ -61,19 +63,19 @@ private:
     std::unique_ptr<RESTReader> rest_;
 #ifdef HAVE_LMU_SDK
     std::unique_ptr<SHMReader> shm_;
+    std::jthread nativeWorker_;
+    void runNativeWorker(std::stop_token stop);
 #endif
-    bool telemetryConnected_ = false;
-    bool warnedNoMatch_ = false;
+    NativeSampleQueue nativeQueue_;
     int lastMatchedDrivers_ = -1;
-    std::chrono::steady_clock::time_point nextShmAttempt_{};
-    std::chrono::steady_clock::time_point nextShmPoll_{};
     std::chrono::steady_clock::time_point nextRestAttempt_{};
     std::chrono::steady_clock::time_point nextUiPublish_{};
     std::chrono::steady_clock::time_point restSampleAt_{};
     std::chrono::steady_clock::time_point shmSampleAt_{};
     std::optional<GameState> lastRest_;
     std::optional<GameState> lastShm_;
-    std::optional<GameState> incidentSample_;
+    std::vector<GameState> incidentSamplesPending_;
+    bool nativeDiscontinuity_ = false;
     std::unordered_map<int,int> commandIds_;
     uint64_t incidentSamples_ = 0;
     uint64_t rejectedSamples_ = 0;

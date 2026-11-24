@@ -20,7 +20,11 @@ void IncidentDetector::resetDetectionState() {
     history_.clear();
     for (auto& det : detectors_) det->reset();
     classifier_.reset();
-    nextId_ = 1;
+}
+
+void IncidentDetector::invalidateHistory() {
+    resetDetectionState();
+    graceFrame_ = true;
 }
 
 // Returns {} immediately when the session is not on a green flag
@@ -30,6 +34,8 @@ void IncidentDetector::resetDetectionState() {
 // (histéresis, debounce, agrupaciones y estados internos) and treats the very
 // first green frame as a reference-only frame that emits nothing (spec 3).
 std::vector<Incident> IncidentDetector::analyze(const GameState& state) {
+    if (state.incidentDiscontinuity || state.gameTime < gameTime_ - 1.0f)
+        invalidateHistory();
     gameTime_ = state.gameTime;
     const int phase = state.gamePhase;
 

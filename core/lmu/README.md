@@ -30,10 +30,15 @@ with standings and session info requests). No new endpoint is introduced.
 A failure of REST does not prevent new native incident samples or standings.
 REST control is unavailable without a verified mapping; incident records
 remain available. The REST connection is retried after a failure.
-SHM polls target 20 ms; GUI/camera/autopilot publishes are capped at 100 ms.
-These limits are not guarantees of actual cadence: REST calls still run on
-the application thread. If SHM is unavailable, the hybrid mode retries
-initial attachment; after a stale feed the last UI view is retained and
-driver commands are withheld. To deliberately use REST classification
+SHM has a dedicated worker with a 20 ms target interval, owning all native
+handles. A synchronized queue holds up to 256 samples. The application
+drains all samples in order after HTTP calls, with explicit overflow/remap
+counters and reference-only detector recovery. GUI/camera/autopilot
+publishes remain capped at 100 ms. REST commands still run on the
+application thread; acquisition is independent, but processing latency
+can increase while an HTTP call is pending. After ten seconds without
+a changed native snapshot the worker remaps (including when paused).
+During a stale feed the last UI view is retained and driver commands
+are withheld. To deliberately use REST classification
 without native detection, set data_source to "rest_only" and restart.
 This avoids silently switching the ID namespace mid-session.

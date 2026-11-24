@@ -341,6 +341,7 @@ void Application::initSystems() {
 
 void Application::mainLoop() {
     bool running = true;
+    bool wasReplayActive = false;
     while (running) {
         auto now = std::chrono::steady_clock::now();
         float deltaTime = std::chrono::duration<float>(now - lastTime_).count();
@@ -369,14 +370,21 @@ void Application::mainLoop() {
         // Independent native incident samples must be consumed even between
         // REST standings polls. The camera/autopilot path below keeps its
         // original cadence. Never analyze the cached UI copy of a SHM impact.
-        auto nativeSample = reader_->takeIncidentSample();
-        GameState* detectionState = reader_->usesIndependentIncidentSamples()
-            ? (nativeSample ? &*nativeSample : nullptr)
-            : (state ? &*state : nullptr);
+        auto nativeSamples = reader_->takeIncidentSamples();
+        if (!reader_->usesIndependentIncidentSamples() && state)
+            nativeSamples.push_back(*state);
         const bool replayActive = replayManager_.isReplayActive();
 
         if (!cfg.replay.autoReplayEnabled) replayManager_.clearQueue();
-        if (detectionState && !replayActive) {
+        // Samples collected before a confirmed return to live may belong
+        // to the replay timeline. Discard this boundary batch and re-seed.
+        if (replayActive || wasReplayActive) {
+            nativeSamples.clear();
+            if (wasReplayActive && !replayActive) incidentDetector_.invalidateHistory();
+        }
+        wasReplayActive = replayActive;
+        for (auto& sample : nativeSamples) {
+            auto* detectionState = &sample;
             auto detected = incidentDetector_.analyze(*detectionState);
             detectionState->newIncidents.insert(detectionState->newIncidents.end(),
                 detected.begin(), detected.end());
