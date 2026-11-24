@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <thread>
 #include <charconv>
+#include <stdexcept>
 
 static bool httpStatusOk(DWORD code) {
     return code == 200 || code == 204;
@@ -252,7 +253,13 @@ std::optional<GameState> RESTReader::poll() {
     std::string standingsJson = httpGet("/rest/watch/standings");
     if (standingsJson.empty()) return std::nullopt;
 
-    GameState state = parseStandings(standingsJson);
+    GameState state;
+    try {
+        state = parseStandings(standingsJson);
+    } catch (const std::exception& e) {
+        std::cerr << "[RESTReader] Invalid standings: " << e.what() << "\n";
+        return std::nullopt;
+    }
 
     std::string sessionJson = httpGet("/rest/watch/sessioninfo");
     if (!sessionJson.empty()) {
@@ -281,16 +288,11 @@ bool RESTReader::focusCamera(int cameraType, int trackSideGroup, int shouldAdvan
 
 GameState RESTReader::parseStandings(const std::string& json) {
     GameState state;
-    try {
-        auto j = nlohmann::json::parse(json);
-        if (!j.is_array()) return state;
-
-        state.drivers.reserve(j.size());
-        for (size_t i = 0; i < j.size(); ++i) {
-            state.drivers.push_back(parseDriver(j[i]));
-        }
-    } catch (const std::exception& e) {
-        std::cerr << "[RESTReader] JSON parse error (standings): " << e.what() << "\n";
+    auto j = nlohmann::json::parse(json);
+    if (!j.is_array()) throw std::runtime_error("standings must be an array");
+    state.drivers.reserve(j.size());
+    for (size_t i = 0; i < j.size(); ++i) {
+        state.drivers.push_back(parseDriver(j[i]));
     }
     return state;
 }
