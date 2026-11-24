@@ -1,4 +1,5 @@
 #include "SHMReader.h"
+#include "core/Standings.h"
 #include "core/Utils.h"
 #include "broadcast/IncidentConfig.h"
 #include "core/lmu/SharedMemoryBackend.h"
@@ -488,7 +489,6 @@ std::optional<GameState> SHMReader::processSnapshot(const SharedMemoryObjectOut&
         d.carClass = vsi.mVehicleClass;
         d.category = classifyCategory(d.carClass);
         d.position = vsi.mPlace;
-        d.positionClass = vsi.mPlace;
         d.lapsCompleted = vsi.mTotalLaps;
 
         d.bestLapTime = static_cast<float>(vsi.mBestLapTime);
@@ -498,6 +498,10 @@ std::optional<GameState> SHMReader::processSnapshot(const SharedMemoryObjectOut&
 
         d.gapLeader = static_cast<float>(vsi.mTimeBehindLeader);
         d.gapNext = static_cast<float>(vsi.mTimeBehindNext);
+        d.hasGapLeader = std::isfinite(d.gapLeader) && d.gapLeader >= 0;
+        d.hasGapNext = std::isfinite(d.gapNext) && d.gapNext >= 0;
+        if (vsi.mLapsBehindLeader >= 0) d.lapsBehindLeader = static_cast<int>(vsi.mLapsBehindLeader);
+        if (vsi.mLapsBehindNext >= 0) d.lapsBehindNext = static_cast<int>(vsi.mLapsBehindNext);
         d.lapDistance = static_cast<float>(vsi.mLapDist);
         d.sector = vsi.mSector;
 
@@ -693,6 +697,7 @@ std::optional<GameState> SHMReader::processSnapshot(const SharedMemoryObjectOut&
         }
     }
 
+    standings::assignClassPositions(state.drivers);
     return state;
 }
 

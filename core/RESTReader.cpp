@@ -1,4 +1,5 @@
 #include "RESTReader.h"
+#include "core/Standings.h"
 #include "core/Utils.h"
 #include <nlohmann/json.hpp>
 #include <iostream>
@@ -301,6 +302,7 @@ GameState RESTReader::parseStandings(const std::string& json) {
     for (size_t i = 0; i < j.size(); ++i) {
         state.drivers.push_back(parseDriver(j[i]));
     }
+    standings::assignClassPositions(state.drivers);
     return state;
 }
 
@@ -390,8 +392,21 @@ DriverInfo RESTReader::parseDriver(const nlohmann::json& j) {
             d.hasSpeed = true;
         }
     }
-    d.gapLeader = j.value("timeBehindLeader", 0.0f);
-    d.gapNext = j.value("timeBehindNext", 0.0f);
+    if (const auto gap = timingNumber(j, "timeBehindLeader"); gap && *gap >= 0 && *gap <= 1e7) {
+        d.gapLeader = static_cast<float>(*gap);
+        d.hasGapLeader = true;
+    }
+    if (const auto gap = timingNumber(j, "timeBehindNext"); gap && *gap >= 0 && *gap <= 1e7) {
+        d.gapNext = static_cast<float>(*gap);
+        d.hasGapNext = true;
+    }
+    const auto lapGap = [&](const char* key) -> std::optional<int> {
+        const auto laps = timingNumber(j, key);
+        if (!laps || *laps < 0 || *laps > 100000 || std::floor(*laps) != *laps) return std::nullopt;
+        return static_cast<int>(*laps);
+    };
+    d.lapsBehindLeader = lapGap("lapsBehindLeader");
+    d.lapsBehindNext = lapGap("lapsBehindNext");
     d.sector = 0;
     d.lapDistance = j.value("lapDistance", 0.0f);
     for (const char* key : {"pitstops", "totalPitStops"}) {

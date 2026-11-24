@@ -1,4 +1,5 @@
 #include "MainOverlay.h"
+#include "core/Standings.h"
 #include "core/ConfigManager.h"
 #include "core/CameraSystem.h"
 #include "broadcast/DriverListManager.h"
@@ -168,39 +169,6 @@ void MainOverlay::renderDriversWindow(int& highlightedDriverId, const GameState*
         display = driverList_->getByCategory(static_cast<Category>(timingCategoryFilter_));
     }
 
-    // Sort. The comparator must be a strict weak ordering: any equal pair MUST
-    // report equivalent (0), not 1/-1 in both directions, or std::sort is UB.
-    std::sort(display.begin(), display.end(), [this](const DriverInfo& a, const DriverInfo& b) {
-        int cmp = 0;
-        switch (timingSortCol_) {
-            case TimingSortColumn::POSITION: {
-                if (a.position > 0 && b.position > 0) cmp = (a.position < b.position) ? -1 : (a.position > b.position ? 1 : 0);
-                else if (a.position > 0) cmp = -1;
-                else if (b.position > 0) cmp = 1;
-                break;
-            }
-            case TimingSortColumn::CLASS_POS:  cmp = (a.positionClass < b.positionClass) ? -1 : (a.positionClass > b.positionClass ? 1 : 0); break;
-            case TimingSortColumn::NUMBER:     cmp = (a.id < b.id) ? -1 : (a.id > b.id ? 1 : 0); break;
-            case TimingSortColumn::DRIVER: {
-                int r = strcmp(a.name.c_str(), b.name.c_str());
-                cmp = (r < 0) ? -1 : (r > 0 ? 1 : 0);
-                break;
-            }
-            case TimingSortColumn::BEST_LAP:
-                if (a.bestLapTime > 0 && b.bestLapTime > 0)
-                    cmp = (a.bestLapTime < b.bestLapTime) ? -1 : (a.bestLapTime > b.bestLapTime ? 1 : 0);
-                break;
-            case TimingSortColumn::LAST_LAP:
-                if (a.lastLapTime > 0 && b.lastLapTime > 0)
-                    cmp = (a.lastLapTime < b.lastLapTime) ? -1 : (a.lastLapTime > b.lastLapTime ? 1 : 0);
-                break;
-            case TimingSortColumn::GAP_LEADER:  cmp = (a.gapLeader < b.gapLeader) ? -1 : (a.gapLeader > b.gapLeader ? 1 : 0); break;
-            case TimingSortColumn::GAP_NEXT:    cmp = (a.gapNext < b.gapNext) ? -1 : (a.gapNext > b.gapNext ? 1 : 0); break;
-            case TimingSortColumn::LAPS:        cmp = (b.lapsCompleted < a.lapsCompleted) ? -1 : (b.lapsCompleted > a.lapsCompleted ? 1 : 0); break;
-        }
-        return timingSortAsc_ ? (cmp < 0) : (cmp > 0);
-    });
-
     renderTimingGrid(display, highlightedDriverId);
 }
 
@@ -308,7 +276,7 @@ void MainOverlay::renderSessionHeader(const GameState* gameState) {
     ImGui::PopStyleColor();
 }
 
-void MainOverlay::renderTimingGrid(const std::vector<DriverInfo>& drivers, int& highlightedDriverId) {
+void MainOverlay::renderTimingGrid(std::vector<DriverInfo>& drivers, int& highlightedDriverId) {
     const float T = ImGui::CalcTextSize("A").x;
 
     ImGuiTableFlags flags = ImGuiTableFlags_Resizable |
@@ -331,31 +299,37 @@ void MainOverlay::renderTimingGrid(const std::vector<DriverInfo>& drivers, int& 
     const bool showNumber = any([](const DriverInfo& d) { return !d.carNumber.empty(); });
     const int layout = (showFuel ? 1 : 0) | (showVE ? 2 : 0) |
         (showSpeed ? 4 : 0) | (showPits ? 8 : 0) | (showCar ? 16 : 0) | (showNumber ? 32 : 0);
-    const std::string tableId = "##timingGridV2_" + std::to_string(layout);
+    const std::string tableId = "##timingGridV3_" + std::to_string(layout);
     const int columns = 11 + showCar + showPits + showSpeed + showFuel + showVE;
     if (ImGui::BeginTable(tableId.c_str(), columns, flags, ImVec2(0, 0))) {
         // Column setup
-        ImGui::TableSetupColumn("Pos",  ImGuiTableColumnFlags_WidthFixed, T * 4);
-        ImGui::TableSetupColumn("Cls",  ImGuiTableColumnFlags_WidthFixed, T * 4);
-        ImGui::TableSetupColumn(showNumber ? "#" : "ID", ImGuiTableColumnFlags_WidthFixed, T * 5);
-        ImGui::TableSetupColumn("T",    ImGuiTableColumnFlags_WidthFixed, T * 3);
-        ImGui::TableSetupColumn("A",    ImGuiTableColumnFlags_WidthFixed, T * 3);
-        ImGui::TableSetupColumn("Driver", ImGuiTableColumnFlags_WidthStretch);
-        if (showCar) ImGui::TableSetupColumn("Car", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Best",   ImGuiTableColumnFlags_WidthFixed, T * 9);
-        ImGui::TableSetupColumn("Last",   ImGuiTableColumnFlags_WidthFixed, T * 9);
-        ImGui::TableSetupColumn("Gap",    ImGuiTableColumnFlags_WidthFixed, T * 8);
-        ImGui::TableSetupColumn("Int",    ImGuiTableColumnFlags_WidthFixed, T * 8);
-        ImGui::TableSetupColumn("Laps",   ImGuiTableColumnFlags_WidthFixed, T * 5);
-        if (showPits) ImGui::TableSetupColumn("Pits", ImGuiTableColumnFlags_WidthFixed, T * 5);
-        if (showSpeed) ImGui::TableSetupColumn("Spd", ImGuiTableColumnFlags_WidthFixed, T * 6);
-        if (showFuel) ImGui::TableSetupColumn("Fuel", ImGuiTableColumnFlags_WidthFixed, T * 6);
-        if (showVE) ImGui::TableSetupColumn("VE", ImGuiTableColumnFlags_WidthFixed, T * 6);
+        ImGui::TableSetupColumn("Pos",  ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort, T * 4, static_cast<ImGuiID>(standings::Column::Position));
+        ImGui::TableSetupColumn("Cls",  ImGuiTableColumnFlags_WidthFixed, T * 8, static_cast<ImGuiID>(standings::Column::Class));
+        ImGui::TableSetupColumn(showNumber ? "#" : "ID", ImGuiTableColumnFlags_WidthFixed, T * 5, static_cast<ImGuiID>(standings::Column::Number));
+        ImGui::TableSetupColumn("T",    ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort, T * 3);
+        ImGui::TableSetupColumn("A",    ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort, T * 3);
+        ImGui::TableSetupColumn("Driver", ImGuiTableColumnFlags_WidthStretch, 0.0f, static_cast<ImGuiID>(standings::Column::Driver));
+        if (showCar) ImGui::TableSetupColumn("Car", ImGuiTableColumnFlags_WidthStretch, 0.0f, static_cast<ImGuiID>(standings::Column::Car));
+        ImGui::TableSetupColumn("Best",   ImGuiTableColumnFlags_WidthFixed, T * 9, static_cast<ImGuiID>(standings::Column::Best));
+        ImGui::TableSetupColumn("Last",   ImGuiTableColumnFlags_WidthFixed, T * 9, static_cast<ImGuiID>(standings::Column::Last));
+        ImGui::TableSetupColumn("Gap",    ImGuiTableColumnFlags_WidthFixed, T * 8, static_cast<ImGuiID>(standings::Column::Gap));
+        ImGui::TableSetupColumn("Int",    ImGuiTableColumnFlags_WidthFixed, T * 8, static_cast<ImGuiID>(standings::Column::Interval));
+        ImGui::TableSetupColumn("Laps",   ImGuiTableColumnFlags_WidthFixed, T * 5, static_cast<ImGuiID>(standings::Column::Laps));
+        if (showPits) ImGui::TableSetupColumn("Pits", ImGuiTableColumnFlags_WidthFixed, T * 5, static_cast<ImGuiID>(standings::Column::Pits));
+        if (showSpeed) ImGui::TableSetupColumn("Spd", ImGuiTableColumnFlags_WidthFixed, T * 6, static_cast<ImGuiID>(standings::Column::Speed));
+        if (showFuel) ImGui::TableSetupColumn("Fuel", ImGuiTableColumnFlags_WidthFixed, T * 6, static_cast<ImGuiID>(standings::Column::Fuel));
+        if (showVE) ImGui::TableSetupColumn("VE", ImGuiTableColumnFlags_WidthFixed, T * 6, static_cast<ImGuiID>(standings::Column::Energy));
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
 
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        float x0 = ImGui::GetCursorScreenPos().x;
+        auto sortColumn = standings::Column::Position;
+        bool ascending = true;
+        if (auto* specs = ImGui::TableGetSortSpecs(); specs && specs->SpecsCount > 0) {
+            sortColumn = static_cast<standings::Column>(specs->Specs[0].ColumnUserID);
+            ascending = specs->Specs[0].SortDirection != ImGuiSortDirection_Descending;
+            specs->SpecsDirty = false;
+        }
+        standings::sort(drivers, sortColumn, ascending, showNumber);
 
         for (int idx = 0; idx < static_cast<int>(drivers.size()); ++idx) {
             const auto& d = drivers[idx];
@@ -401,7 +375,10 @@ void MainOverlay::renderTimingGrid(const std::vector<DriverInfo>& drivers, int& 
                 case Category::LMGT3:    clsLabel = "GT3"; break;
                 case Category::LMGTE:    clsLabel = "GTE"; break;
             }
-            ImGui::TextColored(catColorVec(d.category), "%s", clsLabel);
+            if (d.positionClass > 0)
+                ImGui::TextColored(catColorVec(d.category), "%s P%d", clsLabel, d.positionClass);
+            else ImGui::TextColored(catColorVec(d.category), "%s", clsLabel);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Category and position within category");
 
             ImGui::TableNextColumn();
             // Dorsal is distinct from the internal camera/driver slot.
@@ -487,23 +464,25 @@ void MainOverlay::renderTimingGrid(const std::vector<DriverInfo>& drivers, int& 
 
             ImGui::TableNextColumn();
             // Gap to leader
-            if (d.gapLeader > 0)
+            if (d.position == 1) ImGui::TextUnformatted("Leader");
+            else if (d.lapsBehindLeader && *d.lapsBehindLeader > 0)
+                ImGui::Text("+%dL", *d.lapsBehindLeader);
+            else if (d.hasGapLeader || d.gapLeader > 0)
                 ImGui::Text("+%s", formatTime(d.gapLeader).c_str());
-            else if (d.position == 1)
-                ImGui::TextUnformatted("Leader");
-            else
-                ImGui::TextUnformatted("--");
+            else ImGui::TextUnformatted("N/A");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Gap to overall leader");
 
             ImGui::TableNextColumn();
             // Interval to next (gap ahead)
-            if (d.gapNext > 0 && d.status == DriverStatus::RUNNING) {
-                if (d.gapNext < 1.0f)
+            if (d.position == 1) ImGui::TextUnformatted("Leader");
+            else if (d.lapsBehindNext && *d.lapsBehindNext > 0)
+                ImGui::Text("+%dL", *d.lapsBehindNext);
+            else if (d.hasGapNext || d.gapNext > 0) {
+                if (d.gapNext > 0 && d.gapNext < 1.0f && d.status == DriverStatus::RUNNING)
                     ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "%s", formatTime(d.gapNext).c_str());
-                else
-                    ImGui::Text("%s", formatTime(d.gapNext).c_str());
-            } else {
-                ImGui::TextUnformatted("--");
-            }
+                else ImGui::Text("%s", formatTime(d.gapNext).c_str());
+            } else ImGui::TextUnformatted("N/A");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Interval to preceding car in overall classification");
 
             ImGui::TableNextColumn();
             // Laps completed

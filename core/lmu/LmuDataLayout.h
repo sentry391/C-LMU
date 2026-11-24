@@ -93,9 +93,10 @@ struct alignas(4) VehicleScoringInfoV01 {
     std::uint8_t mPlace;
     char mVehicleClass[32];
     double mTimeBehindNext;
-    std::uint8_t reserved4[4];
+    long mLapsBehindNext;
     double mTimeBehindLeader;
-    std::uint8_t reserved5[36];
+    long mLapsBehindLeader;
+    std::uint8_t reserved5[32];
     TelemVect3 mLocalVel;
     std::uint8_t reserved6[145];
     std::uint8_t mPitState;

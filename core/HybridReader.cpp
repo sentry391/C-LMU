@@ -1,4 +1,5 @@
 #include "HybridReader.h"
+#include "core/Standings.h"
 #include "RESTReader.h"
 #ifdef HAVE_LMU_SDK
 #include "SHMReader.h"
@@ -231,12 +232,30 @@ int HybridReader::mergeTelemetry(GameState& primary, const GameState& telemetry)
         // at a pit stop would look like a "stopped on track" mechanical fault.
         d.isPitting = s->isPitting;
         d.status = s->status;
-        d.positionClass = s->positionClass;
         if (s->hasPitStops) {
             d.pitStops = s->pitStops;
             d.hasPitStops = true;
         }
-        d.position = s->position;
+        // REST is the primary classification. Do not replace it with a
+        // possibly older SHM position while leaving REST gaps unchanged.
+        if (d.position <= 0) d.position = s->position;
+        if (d.category == Category::UNKNOWN && s->category != Category::UNKNOWN) {
+            d.category = s->category;
+            d.carClass = s->carClass;
+        }
+        // Only supplement a missing gap when both feeds agree on position.
+        if (d.position > 0 && d.position == s->position) {
+            if (!d.hasGapLeader && s->hasGapLeader) {
+                d.gapLeader = s->gapLeader;
+                d.hasGapLeader = true;
+            }
+            if (!d.hasGapNext && s->hasGapNext) {
+                d.gapNext = s->gapNext;
+                d.hasGapNext = true;
+            }
+            if (!d.lapsBehindLeader) d.lapsBehindLeader = s->lapsBehindLeader;
+            if (!d.lapsBehindNext) d.lapsBehindNext = s->lapsBehindNext;
+        }
 
         // Fuel appears in both; prefer the live value when SHM has real data,
         // but never erase a valid REST value with a 0/empty SHM field (the
@@ -262,6 +281,7 @@ int HybridReader::mergeTelemetry(GameState& primary, const GameState& telemetry)
 
         ++merged;
     }
+    standings::assignClassPositions(primary.drivers);
     return merged;
 }
 

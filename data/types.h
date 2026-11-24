@@ -145,6 +145,10 @@ struct DriverInfo {
     bool hasPitStops = false;
     bool hasFuelPercent = false;
     std::optional<float> virtualEnergyPercent;
+    std::optional<int> lapsBehindLeader;
+    std::optional<int> lapsBehindNext;
+    bool hasGapLeader = false;
+    bool hasGapNext = false;
 
     // Extended SHM data
     float fuelLiters = 0.0f;

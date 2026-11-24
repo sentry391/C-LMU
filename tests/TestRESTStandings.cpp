@@ -39,3 +39,34 @@ TEST_CASE("REST standings distinguishes missing and invalid data from zero") {
     CHECK(*valid.virtualEnergyPercent == doctest::Approx(75.0f));
     CHECK(valid.pitStops == 2);
 }
+
+#include "core/Standings.h"
+
+TEST_CASE("Multiclass REST standings calculates class rank and official lap deficits") {
+    RESTReader reader;
+    auto state = reader.parseStandings(R"([{"slotID":11,"position":4,"carClass":"LMGT3","lapsBehindLeader":2,"lapsBehindNext":0,"timeBehindNext":1.5},{"slotID":2,"position":1,"carClass":"Hypercar"},{"slotID":9,"position":3,"carClass":"LMGT3"},{"slotID":5,"position":2,"carClass":"Hypercar"},{"slotID":99,"position":0,"carClass":"LMGT3"}])");
+    REQUIRE(state.drivers.size()==5);
+    CHECK(state.drivers[0].positionClass==2);
+    CHECK(state.drivers[1].positionClass==1);
+    CHECK(state.drivers[2].positionClass==1);
+    CHECK(state.drivers[3].positionClass==2);
+    CHECK(state.drivers[4].positionClass==0);
+    REQUIRE(state.drivers[0].lapsBehindLeader.has_value());
+    CHECK(*state.drivers[0].lapsBehindLeader==2);
+    CHECK(state.drivers[0].hasGapNext);
+    CHECK(state.drivers[0].gapNext==doctest::Approx(1.5f));
+}
+
+TEST_CASE("Timing table orders actual race numbers and keeps missing lap times last") {
+    std::vector<DriverInfo> d(4);
+    d[0].id=1; d[0].carNumber="51"; d[0].bestLapTime=90;
+    d[1].id=2; d[1].carNumber="007"; d[1].bestLapTime=100;
+    d[2].id=3; d[2].carNumber="12";
+    d[3].id=4; d[3].carNumber="2"; d[3].bestLapTime=95;
+    standings::sort(d,standings::Column::Number,true,true);
+    CHECK(d[0].id==4); CHECK(d[1].id==2); CHECK(d[2].id==3); CHECK(d[3].id==1);
+    standings::sort(d,standings::Column::Best,false,true);
+    CHECK(d[0].id==2); CHECK(d[1].id==4); CHECK(d[2].id==1); CHECK(d[3].id==3);
+    standings::sort(d,standings::Column::Best,true,true);
+    CHECK(d[0].id==1); CHECK(d[3].id==3);
+}

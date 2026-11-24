@@ -61,12 +61,6 @@ private:
     std::function<void(int)> onSetAnchored_;
 
     // Timing grid state
-    enum class TimingSortColumn : uint8_t {
-        POSITION, CLASS_POS, NUMBER, DRIVER, BEST_LAP, LAST_LAP,
-        GAP_LEADER, GAP_NEXT, LAPS
-    };
-    TimingSortColumn timingSortCol_ = TimingSortColumn::POSITION;
-    bool timingSortAsc_ = true;
     int timingCategoryFilter_ = -1; // -1 = all, 0=Hypercar, 1=LMP2, 2=LMGT3
 
     // Incident list state
@@ -81,7 +75,7 @@ private:
     void renderOverlayWindow();
     void renderStatusOverlay();
     void renderTelemetryOverlay();
-    void renderTimingGrid(const std::vector<DriverInfo>& drivers, int& highlightedDriverId);
+    void renderTimingGrid(std::vector<DriverInfo>& drivers, int& highlightedDriverId);
     void renderIncidentTable(const std::vector<Incident>& incidents);
     void renderSessionHeader(const GameState* gameState = nullptr);
     void updateCachedSession(const GameState& state);

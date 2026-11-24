@@ -59,7 +59,9 @@ static_assert(offsetof(VehicleScoringInfoV01, mInPits) == 198, "VehicleScoringIn
 static_assert(offsetof(VehicleScoringInfoV01, mPlace) == 199, "VehicleScoringInfoV01.mPlace offset");
 static_assert(offsetof(VehicleScoringInfoV01, mVehicleClass) == 200, "VehicleScoringInfoV01.mVehicleClass offset");
 static_assert(offsetof(VehicleScoringInfoV01, mTimeBehindNext) == 232, "VehicleScoringInfoV01.mTimeBehindNext offset");
+static_assert(offsetof(VehicleScoringInfoV01, mLapsBehindNext) == 240, "VehicleScoringInfoV01.mLapsBehindNext offset");
 static_assert(offsetof(VehicleScoringInfoV01, mTimeBehindLeader) == 244, "VehicleScoringInfoV01.mTimeBehindLeader offset");
+static_assert(offsetof(VehicleScoringInfoV01, mLapsBehindLeader) == 252, "VehicleScoringInfoV01.mLapsBehindLeader offset");
 static_assert(offsetof(VehicleScoringInfoV01, mLocalVel) == 288, "VehicleScoringInfoV01.mLocalVel offset");
 static_assert(offsetof(VehicleScoringInfoV01, mPitState) == 457, "VehicleScoringInfoV01.mPitState offset");
 static_assert(offsetof(VehicleScoringInfoV01, mUnderYellow) == 505, "VehicleScoringInfoV01.mUnderYellow offset");

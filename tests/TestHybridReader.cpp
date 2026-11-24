@@ -138,3 +138,17 @@ TEST_CASE("Hybrid merge preserves explicit REST zero fuel and virtual energy") {
     REQUIRE(rest.drivers[0].virtualEnergyPercent.has_value());
     CHECK(*rest.drivers[0].virtualEnergyPercent == 36.0f);
 }
+
+TEST_CASE("Hybrid keeps REST classification when SHM has an older position") {
+    GameState rest, shm;
+    auto d=makeDriver(7,"Alice");
+    d.category=Category::LMGT3; d.position=3; d.hasGapLeader=true; d.gapLeader=12;
+    rest.drivers.push_back(d);
+    d.position=4; d.lapsBehindLeader=2; d.gapLeader=25;
+    shm.drivers.push_back(d);
+    REQUIRE(HybridReader::mergeTelemetry(rest,shm)==1);
+    CHECK(rest.drivers[0].position==3);
+    CHECK(rest.drivers[0].positionClass==1);
+    CHECK(rest.drivers[0].gapLeader==doctest::Approx(12.0f));
+    CHECK_FALSE(rest.drivers[0].lapsBehindLeader.has_value());
+}
