@@ -515,6 +515,7 @@ void Application::mainLoop() {
                 ImGui::MenuItem("Focused driver", nullptr, &o.focusedDriver);
                 ImGui::Separator();
                 ImGui::MenuItem("Autonomous mode only", nullptr, &o.autonomousOnly);
+                ImGui::MenuItem("Always on top", nullptr, &o.alwaysOnTop);
                 ImGui::MenuItem("Edit layout", nullptr, &o.editLayout);
                 if (ImGui::MenuItem("Reset layout")) mainOverlay_.resetBroadcastLayout();
                 if (ImGui::MenuItem("Enable all")) o.session = o.standings = o.focusedDriver = true;

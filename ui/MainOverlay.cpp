@@ -1000,7 +1000,8 @@ void layoutPlaceholder(const char* title) {
 
 bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned bit,
                                       ImVec2 offset, ImVec2 size) {
-    const bool editing = config_->get().broadcastOverlays.editLayout;
+    const auto& overlays = config_->get().broadcastOverlays;
+    const bool editing = overlays.editLayout;
     const auto* vp = ImGui::GetMainViewport();
     const bool reset = (broadcastResetMask_ & bit) != 0;
     const auto cond = reset ? ImGuiCond_Always : ImGuiCond_FirstUseEver;
@@ -1009,8 +1010,16 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     broadcastResetMask_ &= ~bit;
     ImGui::SetNextWindowSizeConstraints(size, ImVec2(1800,1400));
     ImGuiWindowClass wc;
-    wc.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge;
-    if (!editing) wc.ViewportFlagsOverrideSet |= ImGuiViewportFlags_NoDecoration;
+    wc.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge |
+        ImGuiViewportFlags_NoFocusOnAppearing;
+    // Apply native Win32 topmost state only to these three detached
+    // viewports, not to the main application or other tool windows.
+    if (overlays.alwaysOnTop)
+        wc.ViewportFlagsOverrideSet |= ImGuiViewportFlags_TopMost;
+    else
+        wc.ViewportFlagsOverrideClear |= ImGuiViewportFlags_TopMost;
+    if (!editing) wc.ViewportFlagsOverrideSet |= ImGuiViewportFlags_NoDecoration |
+        ImGuiViewportFlags_NoFocusOnClick;
     ImGui::SetNextWindowClass(&wc);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.055f,0.07f,0.09f,1.0f));
     ImGui::PushStyleColor(ImGuiCol_TitleBg, ImVec4(0.10f,0.13f,0.16f,1.0f));

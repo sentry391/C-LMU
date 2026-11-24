@@ -40,6 +40,7 @@ struct AppConfig {
         bool focusedDriver = false;
         bool autonomousOnly = true;
         bool editLayout = false;
+        bool alwaysOnTop = true;
     } broadcastOverlays;
     struct {
         bool showDrivers = true;

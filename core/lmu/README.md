@@ -66,3 +66,11 @@ in locked mode. Reset layout restores each panel's default rectangle the
 next time it is displayed. Both modes hide graphics during managed replays.
 OBS window capture and the Windows viewport decorations must be checked
 on the target machine; no game injection or transparency is implemented.
+
+
+Always on top (enabled by default) applies the native topmost viewport
+flag to broadcast panels only, including in Edit layout mode. Disable
+it to restore ordinary window stacking. Locked panels request no focus
+on click or appearance. Topmost is a desktop-window feature; LMU should
+use borderless/windowed mode rather than exclusive fullscreen. The
+autonomous-only, stale-feed and replay visibility rules still apply.
