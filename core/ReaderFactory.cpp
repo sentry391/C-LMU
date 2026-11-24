@@ -14,9 +14,10 @@ std::unique_ptr<IGameDataReader> ReaderFactory::create(const AppConfig& config) 
     if (src == "udp") {
         return std::make_unique<UDPReader>(config.udp.address, config.udp.port);
     }
-    if (src == "rest" || src == "http") {
-        // REST handles standings + replay/camera commands; SHM enriches with
-        // live telemetry (impacts, wheels, off-track) when the plugin runs.
+    if (src == "rest_only") return std::make_unique<RESTReader>(config.rest.apiUrl);
+    if (src == "rest" || src == "http" || src == "hybrid") {
+        // Keep existing config aliases: native scoring/physics is primary,
+        // REST is optional metadata and the command transport.
         auto primary = std::make_unique<RESTReader>(config.rest.apiUrl);
 #ifdef HAVE_LMU_SDK
         auto telemetry = std::make_unique<SHMReader>(config.sharedMemory.name);

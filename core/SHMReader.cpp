@@ -553,6 +553,7 @@ std::optional<GameState> SHMReader::processSnapshot(const SharedMemoryObjectOut&
         }
         if (!target) continue;
         DriverInfo& d = *target;
+        d.hasNativeTelemetry = true;
 
         // TEMP one-shot diagnostic: dump raw SDK telemetry for the first
         // matched vehicle to see what LMU actually publishes for fuel,

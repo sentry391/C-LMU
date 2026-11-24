@@ -150,6 +150,8 @@ struct DriverInfo {
     bool hasGapLeader = false;
     bool hasGapNext = false;
 
+    bool hasNativeTelemetry = false; // matched native physics record, not scoring only
+
     // Extended SHM data
     float fuelLiters = 0.0f;
     float fuelPercent = 0.0f;

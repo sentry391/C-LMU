@@ -234,3 +234,83 @@ TEST_CASE("Independent incident sample rejects mismatches and invalid clocks") {
     shm.drivers.front().name="Bob";
     CHECK_FALSE(HybridReader::buildIncidentSample(rest,shm).has_value());
 }
+
+TEST_CASE("Native primary preserves scoring and works without REST") {
+    GameState native;
+    native.gameTime = 100.0f;
+    native.gamePhase = 5;
+    auto d = makeDriver(7,"Alice");
+    d.position = 2;
+    d.hasNativeTelemetry = true;
+    d.hasImpact = true;
+    native.drivers.push_back(d);
+    native.slotResets.push_back(7);
+    std::unordered_map<int,int> ids{{7,99}};
+    auto view = HybridReader::buildNativeState(native,nullptr,ids);
+    CHECK(ids.empty());
+    REQUIRE(view.drivers.size()==1);
+    CHECK(view.drivers[0].id==7);
+    CHECK(view.drivers[0].position==2);
+    CHECK(view.gameTime==doctest::Approx(100.0f));
+    auto incident=HybridReader::nativeIncidentSample(native);
+    REQUIRE(incident.drivers.size()==1);
+    CHECK(incident.drivers[0].hasImpact);
+    CHECK(incident.slotResets[0]==7);
+}
+
+TEST_CASE("Native primary adds REST metadata and translates IDs without changing scoring") {
+    GameState native, rest;
+    native.gameTime=100.0f; native.gamePhase=5;
+    rest.gameTime=99.8f; rest.gamePhase=4;
+    auto d=makeDriver(7,"Alice"); d.position=2; d.gapLeader=1.2f;
+    native.drivers.push_back(d);
+    d.id=47; d.position=9; d.gapLeader=10.0f; d.carNumber="007"; d.virtualEnergyPercent=42.0f;
+    rest.drivers.push_back(d);
+    std::unordered_map<int,int> ids;
+    auto view=HybridReader::buildNativeState(native,&rest,ids);
+    REQUIRE(ids.size()==1);
+    CHECK(ids.at(7)==47);
+    REQUIRE(view.drivers.size()==1);
+    CHECK(view.drivers[0].id==7);
+    CHECK(view.drivers[0].position==2);
+    CHECK(view.drivers[0].gapLeader==doctest::Approx(1.2f));
+    CHECK(view.drivers[0].carNumber=="007");
+    CHECK(view.gamePhase==5);
+    REQUIRE(view.drivers[0].virtualEnergyPercent.has_value());
+    CHECK(*view.drivers[0].virtualEnergyPercent==doctest::Approx(42.0f));
+}
+
+TEST_CASE("Native command mapping refuses ambiguous identity and incompatible clocks") {
+    GameState native, rest;
+    native.gameTime=100.0f; rest.gameTime=100.0f;
+    native.drivers.push_back(makeDriver(7,"Alice"));
+    rest.drivers.push_back(makeDriver(7,"Bob"));
+    rest.drivers.push_back(makeDriver(9,"Alice"));
+    rest.drivers.push_back(makeDriver(10,"Alice"));
+    std::unordered_map<int,int> ids;
+    auto view=HybridReader::buildNativeState(native,&rest,ids);
+    CHECK(ids.empty());
+    CHECK(view.drivers.size()==1);
+    rest.drivers.pop_back();
+    rest.gameTime=94.0f;
+    HybridReader::buildNativeState(native,&rest,ids);
+    CHECK(ids.empty());
+    rest.gameTime=100.0f;
+    HybridReader::buildNativeState(native,&rest,ids);
+    REQUIRE(ids.size()==1);
+    CHECK(ids.at(7)==9);
+}
+
+TEST_CASE("Native incidents exclude scoring-only rows but preserve phase and slot resets") {
+    GameState native;
+    native.gamePhase=5; native.gameTime=100.0f;
+    native.drivers.push_back(makeDriver(7,"Alice"));
+    native.drivers.push_back(makeDriver(9,"Bob"));
+    native.drivers[1].hasNativeTelemetry=true;
+    native.slotResets.push_back(9);
+    auto sample=HybridReader::nativeIncidentSample(native);
+    REQUIRE(sample.drivers.size()==1);
+    CHECK(sample.drivers[0].id==9);
+    CHECK(sample.gamePhase==5);
+    CHECK(sample.slotResets[0]==9);
+}

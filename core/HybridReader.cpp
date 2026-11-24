@@ -29,26 +29,19 @@ HybridReader::~HybridReader() {
 
 bool HybridReader::connect() {
     resetSampling();
-    bool restOk = rest_ && rest_->connect();
     warnedNoMatch_ = false;
     lastMatchedDrivers_ = -1;
-
 #ifdef HAVE_LMU_SDK
-    // SHM enrichment is optional: if the shared memory plugin is not running
-    // we fall back to REST-only detection rather than failing the connection.
-    if (shm_) {
-        telemetryConnected_ = shm_->connect();
-        nextShmAttempt_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-        if (!telemetryConnected_) {
-            std::cerr << "[HybridReader] Shared memory not available (plugin not "
-                         "running?), continuing in REST-only mode\n";
-        }
-    }
+    telemetryConnected_ = shm_ && shm_->connect();
+    nextShmAttempt_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
 #else
     telemetryConnected_ = false;
 #endif
-
-    return restOk;
+    if (rest_) rest_->setPollIntervalMs(usesIndependentIncidentSamples() ? 500 : 100);
+    const bool restOk = rest_ && rest_->connect();
+    restSampleAt_ = std::chrono::steady_clock::now();
+    nextRestAttempt_ = restSampleAt_ + std::chrono::seconds(3);
+    return telemetryConnected_ || restOk;
 }
 
 void HybridReader::disconnect() {
@@ -62,29 +55,29 @@ void HybridReader::disconnect() {
 }
 
 bool HybridReader::isConnected() const {
-    return rest_ && rest_->isConnected();
+    return telemetryConnected_ || (rest_ && rest_->isConnected());
 }
 
 std::string HybridReader::getSourceName() const {
-    if (rest_) {
-        std::string base = rest_->getSourceName();
-#ifdef HAVE_LMU_SDK
-        if (telemetryConnected_) {
-            base += " + SHM";
-        }
-#endif
-        return base;
-    }
-    return "HybridReader";
+    if (!usesIndependentIncidentSamples())
+        return rest_ ? rest_->getSourceName() : "HybridReader";
+    return "SharedMemory (primary) + REST (control/metadata)";
+}
+
+bool HybridReader::restFresh() const {
+    return rest_ && rest_->isConnected() && lastRest_ &&
+        std::chrono::steady_clock::now() - restSampleAt_ <= std::chrono::milliseconds(1500);
 }
 
 std::string HybridReader::getSharedMemoryStatus() const {
 #ifdef HAVE_LMU_SDK
     if (shm_) {
         auto status = shm_->getSharedMemoryStatus();
-        if (lastMatchedDrivers_ >= 0)
-            status += ", last_matched=" + std::to_string(lastMatchedDrivers_);
-        status += ", incident_samples=" + std::to_string(incidentSamples_) +
+        status += ", REST=" + std::string(restFresh() ? "ready" :
+            (rest_ && rest_->isConnected() ? "awaiting/stale" : "offline"));
+        status += ", last_matched=" + std::to_string(lastMatchedDrivers_) +
+                  ", command_ids=" + std::to_string(restFresh() ? commandIds_.size() : 0) +
+                  ", incident_samples=" + std::to_string(incidentSamples_) +
                   ", rejected_samples=" + std::to_string(rejectedSamples_);
         return status;
     }
@@ -96,7 +89,10 @@ void HybridReader::resetSampling() {
     lastRest_.reset();
     lastShm_.reset();
     incidentSample_.reset();
+    commandIds_.clear();
     nextShmPoll_ = {};
+    nextUiPublish_ = {};
+    nextRestAttempt_ = {};
     restSampleAt_ = {};
     shmSampleAt_ = {};
     incidentSamples_ = 0;
@@ -118,61 +114,145 @@ std::optional<GameState> HybridReader::takeIncidentSample() {
 }
 
 std::optional<GameState> HybridReader::poll() {
-    if (!rest_ || !rest_->isConnected()) return std::nullopt;
     incidentSample_.reset();
-
-    // REST remains rate-limited by RESTReader. A null result also means
-    // "not due yet", so it must never prevent a shared-memory poll.
-    auto state = rest_->poll();
+    if (!usesIndependentIncidentSamples())
+        return rest_ && rest_->isConnected() ? rest_->poll() : std::nullopt;
 #ifdef HAVE_LMU_SDK
     using Clock = std::chrono::steady_clock;
-    const auto now = Clock::now();
-    if (state) {
-        lastRest_ = *state;
-        restSampleAt_ = now;
-    }
+    auto now = Clock::now();
+    bool nativeChanged = false;
     if (!telemetryConnected_ && shm_ && now >= nextShmAttempt_) {
         telemetryConnected_ = shm_->connect();
         nextShmAttempt_ = Clock::now() + std::chrono::seconds(3);
     }
     if (telemetryConnected_ && shm_ && now >= nextShmPoll_) {
-        // Bounded 50 Hz target on the existing UI thread. Network requests
-        // can still delay this sampling; no concurrent calls into REST/SHM.
         nextShmPoll_ = now + std::chrono::milliseconds(20);
         if (auto tel = shm_->poll()) {
             lastShm_ = std::move(*tel);
             shmSampleAt_ = Clock::now();
-            if (lastRest_ && shmSampleAt_ - restSampleAt_ <= std::chrono::seconds(1)) {
-                incidentSample_ = buildIncidentSample(*lastRest_, *lastShm_);
-                if (incidentSample_) {
-                    ++incidentSamples_;
-                    lastMatchedDrivers_ = static_cast<int>(incidentSample_->drivers.size());
-                    warnedNoMatch_ = false;
-                } else {
-                    ++rejectedSamples_;
-                    lastMatchedDrivers_ = 0;
-                    if (!warnedNoMatch_) {
-                        warnedNoMatch_ = true;
-                        std::cerr << "[HybridReader] Incident sample rejected: incompatible clock or driver identities\n";
-                    }
-                }
+            nativeChanged = true;
+            if (std::isfinite(lastShm_->gameTime) && lastShm_->gameTime >= 0.0f) {
+                incidentSample_ = nativeIncidentSample(*lastShm_);
+                ++incidentSamples_;
             } else {
                 ++rejectedSamples_;
-                lastMatchedDrivers_ = 0;
             }
         }
     }
-    // Enrich the regular UI frame only with a recent sample. Never replay its
-    // one-shot impact/reset flags on a subsequent standings refresh.
-    if (state && lastShm_ && Clock::now() - shmSampleAt_ <= std::chrono::milliseconds(250)) {
-        mergeTelemetry(*state, *lastShm_);
-        state->slotResets.clear();
-        for (auto& d : state->drivers) d.hasImpact = false;
+
+    // REST is optional for acquiring race information. Retry failed
+    // metadata/command connections without closing the native mapping.
+    now = Clock::now();
+    bool restChanged = false;
+    if (rest_ && !rest_->isConnected() && now >= nextRestAttempt_) {
+        rest_->connect();
+        restSampleAt_ = Clock::now();
+        nextRestAttempt_ = restSampleAt_ + std::chrono::seconds(3);
     }
-    // If there is no native feed, the independent detector deliberately
-    // pauses rather than interpreting missing physics fields as zero.
+    if (rest_ && rest_->isConnected()) {
+        if (auto metadata = rest_->poll()) {
+            lastRest_ = std::move(*metadata);
+            restSampleAt_ = Clock::now();
+            restChanged = true;
+        } else if (Clock::now() - restSampleAt_ > std::chrono::seconds(2)) {
+            rest_->disconnect();
+            lastRest_.reset();
+            nextRestAttempt_ = Clock::now() + std::chrono::seconds(3);
+        }
+    }
+    const bool metadataReady = restFresh();
+    if (!metadataReady) commandIds_.clear();
+
+    // Never switch public driver IDs from native slots to REST slots on a
+    // transient outage. Hold the last UI view; direct REST-only is explicit.
+    if (!lastShm_) return std::nullopt;
+    now = Clock::now();
+    if (now - shmSampleAt_ > std::chrono::seconds(2)) {
+        commandIds_.clear();
+        return std::nullopt;
+    }
+    if (!nativeChanged && !restChanged) return std::nullopt;
+
+    GameState view = buildNativeState(*lastShm_, metadataReady ? &*lastRest_ : nullptr, commandIds_);
+    lastMatchedDrivers_ = static_cast<int>(commandIds_.size());
+    // Keep the GUI and camera/autopilot cadence near the old 10 Hz.
+    if (now < nextUiPublish_) return std::nullopt;
+    nextUiPublish_ = now + std::chrono::milliseconds(100);
+    view.newIncidents.clear();
+    view.slotResets.clear();
+    for (auto& d : view.drivers) d.hasImpact = false;
+    return view;
+#else
+    return std::nullopt;
 #endif
-    return state;
+}
+
+GameState HybridReader::nativeIncidentSample(const GameState& native) {
+    GameState sample = native;
+    sample.drivers.erase(std::remove_if(sample.drivers.begin(), sample.drivers.end(),
+        [](const DriverInfo& d) { return !d.hasNativeTelemetry; }), sample.drivers.end());
+    return sample;
+}
+
+GameState HybridReader::buildNativeState(const GameState& native, const GameState* rest,
+                                         std::unordered_map<int,int>& commandIds) {
+    GameState result = native;
+    commandIds.clear();
+    if (!rest || !std::isfinite(native.gameTime) || !std::isfinite(rest->gameTime) ||
+        native.gameTime < 0 || rest->gameTime < 0 ||
+        std::abs(native.gameTime - rest->gameTime) >= 5.0f) return result;
+
+    // Same slot and same nonempty name first, then a unique name fallback.
+    // Duplicate IDs are never command targets. Exact matches are reserved
+    // before fallback so one REST row cannot be assigned to two native cars.
+    std::unordered_map<int, size_t> nativeCounts, restCounts;
+    std::unordered_map<std::string, size_t> nativeNames, restNames;
+    for (const auto& d : native.drivers) {
+        ++nativeCounts[d.id];
+        if (!d.name.empty()) ++nativeNames[d.name];
+    }
+    for (const auto& d : rest->drivers) {
+        ++restCounts[d.id];
+        if (!d.name.empty()) ++restNames[d.name];
+    }
+    std::unordered_set<int> used;
+    std::unordered_map<int,const DriverInfo*> matched;
+    for (const auto& d : native.drivers) {
+        if (d.id <= 0 || nativeCounts[d.id] != 1 || d.name.empty()) continue;
+        for (const auto& r : rest->drivers) {
+            if (r.id == d.id && restCounts[r.id] == 1 && r.name == d.name) {
+                matched.emplace(d.id, &r);
+                used.insert(r.id);
+                break;
+            }
+        }
+    }
+    for (auto& d : result.drivers) {
+        if (d.id <= 0 || nativeCounts[d.id] != 1 || d.name.empty()) continue;
+        const DriverInfo* r = nullptr;
+        if (auto it = matched.find(d.id); it != matched.end()) r = it->second;
+        else if (nativeNames[d.name] == 1 && restNames[d.name] == 1) {
+            for (const auto& candidate : rest->drivers) {
+                if (candidate.id > 0 && restCounts[candidate.id] == 1 &&
+                    candidate.name == d.name && !used.count(candidate.id)) {
+                    r = &candidate;
+                    used.insert(candidate.id);
+                    break;
+                }
+            }
+        }
+        if (!r) continue;
+        commandIds.emplace(d.id, r->id);
+        d.carNumber = r->carNumber;
+        if (!r->team.empty()) d.team = r->team;
+        if (d.carName.empty()) d.carName = r->carName;
+        d.virtualEnergyPercent = r->virtualEnergyPercent;
+        if (!d.hasFuelPercent && r->hasFuelPercent) {
+            d.fuelPercent = r->fuelPercent;
+            d.hasFuelPercent = true;
+        }
+    }
+    return result;
 }
 
 std::optional<GameState> HybridReader::buildIncidentSample(const GameState& standings,
@@ -385,17 +465,41 @@ int HybridReader::mergeTelemetry(GameState& primary, const GameState& telemetry,
     return merged;
 }
 
-// ---- REST-only commands (SHM cannot control replay/camera) ----
+// ---- REST-only commands: translate the public native driver ID at the boundary ----
+std::optional<int> HybridReader::resolveCommandId(int driverId, const std::string& expectedName) const {
+    if (!usesIndependentIncidentSamples())
+        return rest_ && rest_->isConnected() ? std::optional<int>(driverId) : std::nullopt;
+    if (!restFresh() || !lastShm_ ||
+        std::chrono::steady_clock::now() - shmSampleAt_ > std::chrono::seconds(2)) return std::nullopt;
+    const auto it = commandIds_.find(driverId);
+    if (it == commandIds_.end()) return std::nullopt;
+    if (!expectedName.empty()) {
+        auto d = std::find_if(lastShm_->drivers.begin(), lastShm_->drivers.end(),
+            [&](const DriverInfo& row) { return row.id == driverId; });
+        if (d == lastShm_->drivers.end() || d->name != expectedName) return std::nullopt;
+    }
+    return it->second;
+}
+
+bool HybridReader::canFocusDriver(int driverId, const std::string& expectedName) const {
+    return resolveCommandId(driverId, expectedName).has_value();
+}
+bool HybridReader::supportsReplay() const {
+    return usesIndependentIncidentSamples() ? restFresh() : (rest_ && rest_->isConnected());
+}
 bool HybridReader::sendCameraCommand(int cameraId, int driverId) {
-    return rest_ && rest_->sendCameraCommand(cameraId, driverId);
+    const auto target = resolveCommandId(driverId);
+    return target && rest_->sendCameraCommand(cameraId, *target);
 }
 bool HybridReader::focusDriver(int slotId) {
-    return rest_ && rest_->focusDriver(slotId);
+    const auto target = resolveCommandId(slotId);
+    return target && rest_->focusDriver(*target);
 }
 bool HybridReader::focusCamera(int cameraType, int trackSideGroup, int shouldAdvance) {
     return rest_ && rest_->focusCamera(cameraType, trackSideGroup, shouldAdvance);
 }
 bool HybridReader::toggleReplayMode() {
+    // Do not freshness-gate recovery: return-to-live must remain possible.
     return rest_ && rest_->toggleReplayMode();
 }
 bool HybridReader::isReplayActive() {

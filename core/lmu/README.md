@@ -19,13 +19,21 @@ updates or actual event delivery. No official SDK header is included here.
 Configure -DLMU_COMPAT_SHM=OFF without an SDK for a REST-only build.
 
 
-### Hybrid sampling
+### Native-primary hybrid sampling
 
-REST standings and camera/replay commands retain their existing cadence.
-HybridReader attempts a native SHM read at most every 20 ms on the application
-thread, independent of whether a new REST response is due. Fresh matched
-samples feed incident detection; the regular standings view may use a recent
-SHM snapshot for display but does not re-emit one-shot impact flags.
-The incident feed pauses without a matching native snapshot or when the
-REST identity reference is older than one second. The 50 Hz target is not
-a guarantee of simulator publication rate or UI-thread scheduling.
+With the existing data_source "rest"/"http" (or "hybrid"), the native
+snapshot is authoritative for scoring, session and physics. Native IDs
+are used throughout the application, and REST driver IDs are translated
+only for commands after matching unique identities and compatible clocks.
+REST metadata refreshes at 500 ms intervals (two polls per second, each
+with standings and session info requests). No new endpoint is introduced.
+A failure of REST does not prevent new native incident samples or standings.
+REST control is unavailable without a verified mapping; incident records
+remain available. The REST connection is retried after a failure.
+SHM polls target 20 ms; GUI/camera/autopilot publishes are capped at 100 ms.
+These limits are not guarantees of actual cadence: REST calls still run on
+the application thread. If SHM is unavailable, the hybrid mode retries
+initial attachment; after a stale feed the last UI view is retained and
+driver commands are withheld. To deliberately use REST classification
+without native detection, set data_source to "rest_only" and restart.
+This avoids silently switching the ID namespace mid-session.

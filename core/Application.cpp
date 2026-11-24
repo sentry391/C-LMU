@@ -389,8 +389,14 @@ void Application::mainLoop() {
                     ev.driverId = inc.driverId;
                     ev.gameTime = inc.gameTime;
                     ev.priority = inc.replayPriority;
-                    if (auto d = driverListManager_.getById(inc.driverId)) ev.driverName = d->name;
-                    replayManager_.queueIncident(ev);
+                    // Use the identity from the exact native incident sample,
+                    // not the slower UI snapshot. Retain the recorded incident
+                    // even if no verified REST target is currently available.
+                    for (const auto& d : detectionState->drivers) {
+                        if (d.id == inc.driverId) { ev.driverName = d.name; break; }
+                    }
+                    if (reader_->supportsReplay() && reader_->canFocusDriver(ev.driverId, ev.driverName))
+                        replayManager_.queueIncident(ev);
                 }
             }
         }

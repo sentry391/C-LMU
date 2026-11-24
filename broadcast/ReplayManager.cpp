@@ -485,6 +485,10 @@ std::string ReplayManager::getStateName() const {
 
 void ReplayManager::beginReplay(const ReplayIncidentEvent& event) {
     if (!config_.enabled || !reader_ || !reader_->supportsReplay()) return;
+    if (event.driverId >= 0 && !reader_->canFocusDriver(event.driverId, event.driverName)) {
+        recordDiagnostic("request_rejected", "unverified_driver");
+        return;
+    }
     if (isReplayActive()) {
         // Preserve a replacement manual request until live mode is confirmed.
         pendingManualEvent_ = event;
