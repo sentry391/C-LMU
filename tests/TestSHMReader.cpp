@@ -360,3 +360,14 @@ TEST_CASE("SHMReader - phase gate end-to-end (4/5/6/7)") {
     // Phase 7 (stopped): detection OFF.
     CHECK(feed(7, 50.0, 49.5).empty());
 }
+
+#if defined(LMU_SHARED_MEMORY_HOLD_EVENT) && defined(LMU_SHARED_MEMORY_DATA_EVENT)
+TEST_CASE("SHMReader - current SDK event queue accepts updates in arbitrary positions") {
+    SHMReader reader;
+    SnapBox snap;
+    snap->generic.events[0] = SME_UPDATE_SCORING;
+    putDriver(*snap, 0, 1, "Alice", "Car A", 111, 0.0, 0.0);
+    snap->telemetry.activeVehicles = 1;
+    CHECK(reader.processSnapshot(*snap).has_value());
+}
+#endif

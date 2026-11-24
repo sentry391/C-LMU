@@ -5,6 +5,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <functional>
 
 struct SharedMemoryLayout;   // defined in SharedMemoryInterface.hpp (SDK)
 struct SharedMemoryObjectOut;
@@ -53,6 +54,7 @@ private:
     void* hEvent_ = nullptr;   // LMU_Data_Event (native wake-up signal)
     bool mapWritable_ = false;
     bool connected_ = false;
+    std::function<bool()> waitForUpdate_; // current SDK update gate, owns waiter
     bool syncEnabled_ = false; // native lock + event + writable mapping available
     SharedMemoryLayout* layout_ = nullptr;
     std::unique_ptr<SharedMemoryLock> lock_; // LMU_SharedMemoryLockData

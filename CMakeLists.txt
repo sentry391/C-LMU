@@ -9,6 +9,17 @@ add_definitions(-DUNICODE -D_UNICODE)
 # SDK path for Le Mans Ultimate SharedMemoryInterface
 # Configure via: cmake -DLMU_SDK_PATH="C:/path/to/SharedMemoryInterface" ..
 set(LMU_SDK_PATH "" CACHE PATH "Path to LMU SharedMemoryInterface SDK (Support/SharedMemoryInterface folder)")
+option(LMU_REQUIRE_SDK "Fail configuration rather than build without Shared Memory" OFF)
+if(LMU_REQUIRE_SDK AND NOT LMU_SDK_PATH)
+    message(FATAL_ERROR "Shared Memory build requires -DLMU_SDK_PATH=<SDK directory>")
+endif()
+if(LMU_SDK_PATH)
+    foreach(header SharedMemoryInterface.hpp InternalsPlugin.hpp PluginObjects.hpp)
+        if(NOT EXISTS "${LMU_SDK_PATH}/${header}")
+            message(FATAL_ERROR "LMU SDK header missing: ${LMU_SDK_PATH}/${header}")
+        endif()
+    endforeach()
+endif()
 
 # ---- Dependencies: prefer vcpkg, fallback to vendored ----
 # nlohmann_json

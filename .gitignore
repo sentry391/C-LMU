@@ -23,3 +23,6 @@ imgui.ini
 
 # Opt-in local replay test captures
 replay_diag_*.tsv
+
+# Full local SDK build
+build-full/

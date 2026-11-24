@@ -11,6 +11,19 @@
 
 static constexpr int MAX_VEHICLES = 104;
 
+static bool hasScoringOrTelemetryUpdate(const SharedMemoryObjectOut& snapshot) {
+#if defined(LMU_SHARED_MEMORY_HOLD_EVENT) && defined(LMU_SHARED_MEMORY_DATA_EVENT)
+    // Current SDK: events is a queue of enum values, not an indexed flag array.
+    for (const auto event : snapshot.generic.events) {
+        if (event == SME_UPDATE_SCORING || event == SME_UPDATE_TELEMETRY) return true;
+    }
+    return false;
+#else
+    const auto& events = snapshot.generic.events;
+    return events[SME_UPDATE_SCORING] != 0 || events[SME_UPDATE_TELEMETRY] != 0;
+#endif
+}
+
 // Atomic-ish loads for the degraded (lock-free) path: mCurrentET is an
 // 8-byte double and mNumVehicles a 4-byte long written by the sim. Reading
 // them through Interlocked* means a torn value flags as "changed" so the
@@ -91,6 +104,15 @@ bool SHMReader::connect() {
     // Open LMU_Data with write access first: consuming the SME_UPDATE_* event
     // flags (clearing them) requires a writable mapping. If write access is not
     // available we fall back to read-only degraded mode.
+#if defined(LMU_SHARED_MEMORY_HOLD_EVENT) && defined(LMU_SHARED_MEMORY_DATA_EVENT)
+    // Current SDK publishes an event queue; consumers must not clear its entries.
+    HANDLE hRaw = OpenFileMappingA(FILE_MAP_READ, FALSE, mapName_.c_str());
+    const bool writable = false;
+    if (!hRaw) {
+        std::string prefixed = "Local\\" + mapName_;
+        hRaw = OpenFileMappingA(FILE_MAP_READ, FALSE, prefixed.c_str());
+    }
+#else
     HANDLE hRaw = OpenFileMappingA(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, mapName_.c_str());
     if (!hRaw) {
         std::string prefixed = "Local\\" + mapName_;
@@ -104,6 +126,7 @@ bool SHMReader::connect() {
             hRaw = OpenFileMappingA(FILE_MAP_READ, FALSE, prefixed.c_str());
         }
     }
+#endif
     if (!hRaw) {
         std::cerr << "[SHMReader] Could not open " << mapName_
                   << " (error: " << GetLastError() << ")\n";
@@ -125,6 +148,25 @@ bool SHMReader::connect() {
     // Native synchronization objects (LMU_Data_Event + LMU_SharedMemoryLockData)
     // are only used when they actually exist AND the mapping is writable so we
     // can consume the event flags; otherwise we degrade to direct reads.
+#if defined(LMU_SHARED_MEMORY_HOLD_EVENT) && defined(LMU_SHARED_MEMORY_DATA_EVENT)
+    auto waiter = SharedMemoryUpdateWaiter::MakeSharedMemoryUpdateWaiter();
+    if (!waiter.has_value()) {
+        std::cerr << "[SHMReader] Current SDK update gate unavailable\n";
+        disconnect();
+        return false;
+    }
+    auto lock = SharedMemoryLock::MakeSharedMemoryLock();
+    if (!lock.has_value()) {
+        std::cerr << "[SHMReader] Current SDK lock unavailable\n";
+        disconnect();
+        return false;
+    }
+    auto gate = std::make_shared<SharedMemoryUpdateWaiter>(std::move(*waiter));
+    waitForUpdate_ = [gate] { return gate->WaitForNextFrame(0); };
+    lock_ = std::make_unique<SharedMemoryLock>(std::move(*lock));
+    syncEnabled_ = true;
+    std::cerr << "[SHMReader] Current SDK update gate + native lock enabled\n";
+#else
     if (mapWritable_) {
         hEvent_ = OpenEventA(SYNCHRONIZE, FALSE, LMU_SHARED_MEMORY_EVENT);
         auto lock = SharedMemoryLock::MakeSharedMemoryLock();
@@ -140,6 +182,8 @@ bool SHMReader::connect() {
     } else {
         std::cerr << "[SHMReader] Mapping not writable; degraded direct-read mode\n";
     }
+
+#endif
 
     // Seed the local snapshot with whatever is currently published so the
     // validation below sees real data even before the first poll(). Take the
@@ -172,6 +216,7 @@ void SHMReader::disconnect() {
     if (layout_)  { UnmapViewOfFile(layout_);  layout_ = nullptr; }
     if (hMapFile_) { CloseHandle(hMapFile_); hMapFile_ = nullptr; }
     if (hEvent_)  { CloseHandle(hEvent_);     hEvent_ = nullptr; }
+    waitForUpdate_ = {};
     lock_.reset(); // SharedMemoryLock dtor closes its handles
     connected_ = false;
     syncEnabled_ = false;
@@ -183,6 +228,15 @@ std::string SHMReader::getSourceName() const { return "SharedMemory(" + mapName_
 
 bool SHMReader::captureSnapshot() {
     if (!syncEnabled_ || !layout_ || !lock_) return false;
+#if defined(LMU_SHARED_MEMORY_HOLD_EVENT) && defined(LMU_SHARED_MEMORY_DATA_EVENT)
+    // Use the SDK's ordered hold/data gate without blocking the UI on an event.
+    if (!waitForUpdate_ || !waitForUpdate_()) return false;
+    if (!lock_->TryLockSpin()) return false;
+    const bool updated = hasScoringOrTelemetryUpdate(layout_->data);
+    if (updated) copySnapshotUnconditional(*copied_, layout_->data);
+    lock_->Unlock();
+    return updated;
+#else
 
     // The event is only a wake-up for blocking consumers; the durable "new
     // publish" marker is generic.events[] (persisted until consumed). We do a
@@ -204,6 +258,7 @@ bool SHMReader::captureSnapshot() {
 
     lock_->Unlock();
     return scoringNew || telemetryNew;
+#endif
 }
 
 void SHMReader::clearConsumedEvents() {
@@ -256,8 +311,7 @@ std::optional<GameState> SHMReader::poll() {
 std::optional<GameState> SHMReader::processSnapshot(const SharedMemoryObjectOut& snap,
                                                     bool forceProcess) {
     if (!forceProcess) {
-        const auto& ev = snap.generic.events;
-        if (ev[SME_UPDATE_SCORING] == 0 && ev[SME_UPDATE_TELEMETRY] == 0)
+        if (!hasScoringOrTelemetryUpdate(snap))
             return std::nullopt; // same snapshot re-read with no new update
     }
 

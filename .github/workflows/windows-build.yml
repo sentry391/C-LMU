@@ -37,8 +37,11 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: LMUBroadcast-Windows-Release
+          name: LMUBroadcast-Windows-REST-only
           if-no-files-found: error
           path: |
             build/Release/LMUBroadcast.exe
             build/Release/LMUBroadcast_tests.exe
+            build/Release/manifest.md
+            build/Release/fonts/
+            build/Release/INCIDENT_DETECTION_REPORT.md
