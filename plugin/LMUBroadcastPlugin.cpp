@@ -293,9 +293,12 @@ void LMUBroadcastPlugin::UpdateTelemetry(const TelemInfoV01& info)
         info.mLastImpactET > lastImpactET_[idx] + IMPACT_ET_HYSTERESIS_SECONDS;
     if (newImpact) {
         lastImpactET_[idx] = info.mLastImpactET;
-        if (info.mLastImpactMagnitude > entry.mMaxImpactMagnitude)
-            entry.mMaxImpactMagnitude = info.mLastImpactMagnitude;
-        entry.mAccumulatedImpactMagnitude += info.mLastImpactMagnitude;
+        // Shared-memory ABI stores these accumulators as float; make the
+        // precision conversion explicit at the boundary.
+        const float impactMagnitude = static_cast<float>(info.mLastImpactMagnitude);
+        if (impactMagnitude > entry.mMaxImpactMagnitude)
+            entry.mMaxImpactMagnitude = impactMagnitude;
+        entry.mAccumulatedImpactMagnitude += impactMagnitude;
     }
 
     // Copy dent severity and detached state
