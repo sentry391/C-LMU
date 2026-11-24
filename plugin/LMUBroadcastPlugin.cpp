@@ -213,7 +213,7 @@ void LMUBroadcastPlugin::StartSession()
         memset(damageData_, 0, sz);
         for (int i = 0; i < PLUGIN_DAMAGE_ENTRIES; ++i) {
             damageData_[i].mID = -1;
-            lastImpactET_[i] = 0.0;
+            lastImpactET_[i] = -1.0;
         }
     }
 }
