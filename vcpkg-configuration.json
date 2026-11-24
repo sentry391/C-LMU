@@ -2,14 +2,6 @@
   "default-registry": {
     "kind": "git",
     "repository": "https://github.com/microsoft/vcpkg.git",
-    "baseline": "2024.01.15"
-  },
-  "registries": [
-    {
-      "kind": "git",
-      "repository": "https://github.com/microsoft/vcpkg.git",
-      "baseline": "2024.01.15",
-      "packages": ["*"]
-    }
-  ]
+    "baseline": "53bef8994c541b6561884a8395ea35715ece75db"
+  }
 }
