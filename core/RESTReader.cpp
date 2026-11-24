@@ -34,7 +34,7 @@ bool RESTReader::parseUrl() {
         // Parse defensively: a malformed port (non-numeric, empty, or out of
         // range) must never throw from stoi — fall back to the scheme default.
         auto [ptr, ec] = std::from_chars(portStr.data(), portStr.data() + portStr.size(), port_);
-        if (ec != std::errc() || port_ < 1 || port_ > 65535)
+        if (ec != std::errc() || ptr != portStr.data() + portStr.size() || port_ < 1 || port_ > 65535)
             port_ = useSsl_ ? 443 : 80;
     } else {
         auto slash = s.find('/');
@@ -45,6 +45,7 @@ bool RESTReader::parseUrl() {
 }
 
 bool RESTReader::connect() {
+    disconnect();
     hSession_ = WinHttpOpen(L"LMUBroadcast/1.0",
                            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                            nullptr, nullptr, 0);
@@ -72,6 +73,7 @@ bool RESTReader::connect() {
 
     if (!serverOk) {
         std::cerr << "[RESTReader] Server not reachable (is LMU running?)\n";
+        disconnect();
     }
 
     return serverOk;
@@ -120,8 +122,10 @@ std::string RESTReader::httpGetInternal(const std::string& path) {
                 DWORD bytesAvailable = 0;
                 do {
                     bytesAvailable = 0;
-                    if (!WinHttpQueryDataAvailable(hRequest, &bytesAvailable))
+                    if (!WinHttpQueryDataAvailable(hRequest, &bytesAvailable)) {
+                        result.clear();
                         break;
+                    }
                     if (bytesAvailable == 0) break;
                     const size_t remaining = MAX_RESPONSE_SIZE - result.size();
                     if (bytesAvailable > remaining) {
@@ -131,7 +135,7 @@ std::string RESTReader::httpGetInternal(const std::string& path) {
                     DWORD toRead = bytesAvailable;
                     std::vector<char> buf(static_cast<size_t>(toRead) + 1);
                     DWORD bytesRead = 0;
-                    if (WinHttpReadData(hRequest, buf.data(), toRead, &bytesRead)) {
+                    if (WinHttpReadData(hRequest, buf.data(), toRead, &bytesRead) && bytesRead > 0) {
                         result.append(buf.data(), bytesRead);
                     } else {
                         result.clear();
