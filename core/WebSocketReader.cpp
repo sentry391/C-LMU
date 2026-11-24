@@ -17,6 +17,7 @@ WebSocketReader::~WebSocketReader() {
 
 bool WebSocketReader::parseUrl() {
     std::string s = url_;
+    secure_ = (s.find("wss://") == 0);
     if (s.find("ws://") == 0) {
         s = s.substr(5);
     } else if (s.find("wss://") == 0) {
@@ -61,8 +62,18 @@ bool WebSocketReader::connectInternal() {
     }
 
     HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", wpath.c_str(),
-        nullptr, nullptr, nullptr, 0);
+        nullptr, nullptr, nullptr, secure_ ? WINHTTP_FLAG_SECURE : 0);
+
     if (!hRequest) {
+        WinHttpCloseHandle(hConnect);
+        WinHttpCloseHandle(hSession_);
+        hSession_ = nullptr;
+        return false;
+    }
+
+    // Explicitly request an HTTP-to-WebSocket protocol upgrade before sending.
+    if (!WinHttpSetOption(hRequest, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0)) {
+        WinHttpCloseHandle(hRequest);
         WinHttpCloseHandle(hConnect);
         WinHttpCloseHandle(hSession_);
         hSession_ = nullptr;
@@ -87,6 +98,7 @@ bool WebSocketReader::connectInternal() {
     }
 
     hWebSocket_ = WinHttpWebSocketCompleteUpgrade(hRequest, 0);
+    WinHttpCloseHandle(hRequest);
     WinHttpCloseHandle(hConnect);
 
     if (!hWebSocket_) {
@@ -161,6 +173,8 @@ bool WebSocketReader::sendCameraCommand(int /*cameraId*/, int /*driverId*/) {
 
 void WebSocketReader::receiveLoop() {
     std::vector<char> buf(65536);
+    std::string pendingMessage;
+    constexpr size_t MAX_MESSAGE_SIZE = 4 * 1024 * 1024;
     int reconnectDelay = 1000;
 
     while (!shutdown_) {
@@ -177,10 +191,11 @@ void WebSocketReader::receiveLoop() {
         WINHTTP_WEB_SOCKET_BUFFER_TYPE bufferType;
 
         HRESULT hr = WinHttpWebSocketReceive(hWebSocket_, buf.data(),
-            static_cast<DWORD>(buf.size() - 1), &bytesRead, &bufferType);
+            static_cast<DWORD>(buf.size()), &bytesRead, &bufferType);
 
-        if (hr != S_OK) {
+        if (hr != S_OK || bufferType == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) {
             connected_ = false;
+            pendingMessage.clear();
             if (hWebSocket_) {
                 WinHttpWebSocketClose(hWebSocket_,
                     WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
@@ -196,10 +211,22 @@ void WebSocketReader::receiveLoop() {
             continue;
         }
 
-        if (bufferType == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE ||
-            bufferType == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE) {
-            buf[bytesRead] = 0;
-            processMessage(std::string(buf.data(), bytesRead));
+        if (bufferType == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE ||
+            bufferType == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
+            if (bytesRead > MAX_MESSAGE_SIZE - pendingMessage.size()) {
+                // Drop an oversized/incomplete message rather than growing memory indefinitely.
+                pendingMessage.clear();
+                continue;
+            }
+
+            pendingMessage.append(buf.data(), bytesRead);
+            if (bufferType == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
+                processMessage(pendingMessage);
+                pendingMessage.clear();
+            }
+        } else {
+            // Binary frames are not part of the LMU JSON feed.
+            pendingMessage.clear();
         }
     }
 }
