@@ -8,7 +8,7 @@ add_definitions(-DUNICODE -D_UNICODE)
 
 # SDK path for Le Mans Ultimate SharedMemoryInterface
 # Configure via: cmake -DLMU_SDK_PATH="C:/path/to/SharedMemoryInterface" ..
-option(LMU_SDK_PATH "Path to LMU SharedMemoryInterface SDK (Support/SharedMemoryInterface folder)" "")
+set(LMU_SDK_PATH "" CACHE PATH "Path to LMU SharedMemoryInterface SDK (Support/SharedMemoryInterface folder)")
 
 # ---- Dependencies: prefer vcpkg, fallback to vendored ----
 # nlohmann_json
@@ -65,9 +65,6 @@ set(PROJECT_SOURCES
     broadcast/AnchoredCar.cpp
     broadcast/FavoritesManager.cpp
     broadcast/ReplayManager.cpp
-    # broadcast/BannerSystem.cpp
-    # broadcast/BannerOverlay.cpp
-    # broadcast/BannerOverlay.h
     broadcast/IncidentDetector.cpp
     broadcast/IncidentClassifier.cpp
     broadcast/IncidentScoreEngine.cpp
@@ -77,11 +74,11 @@ set(PROJECT_SOURCES
     broadcast/SurfaceDetector.cpp
     broadcast/OffTrackDetector.cpp
     broadcast/SpinDetector.cpp
-        broadcast/WheelLockDetector.cpp
-        broadcast/DamageDetector.cpp
-        broadcast/StoppedDetector.cpp
-        broadcast/MechanicalDetector.cpp
-                    broadcast/SuddenStopDetector.cpp
+    broadcast/WheelLockDetector.cpp
+    broadcast/DamageDetector.cpp
+    broadcast/StoppedDetector.cpp
+    broadcast/MechanicalDetector.cpp
+    broadcast/SuddenStopDetector.cpp
     broadcast/StoppedCarDetector.cpp
     broadcast/ActionCluster.cpp
     broadcast/OvertakePredictor.cpp
