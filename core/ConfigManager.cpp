@@ -48,7 +48,7 @@ bool ConfigManager::load() {
     try {
         nlohmann::json j;
         f >> j;
-        if (!f.good() && !f.eof())
+        if (f.bad())
             throw std::runtime_error("I/O error while reading configuration");
         if (!j.is_object())
             throw std::runtime_error("configuration root must be a JSON object");
@@ -216,16 +216,20 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
         config_.customWeights.preferred = get("preferred", 0.5f);
     }
     if (j.contains("udp")) {
+        if (!j["udp"].is_object()) throw std::runtime_error("\"udp\" must be an object");
         if (j["udp"].contains("port")) config_.udp.port = j["udp"]["port"];
         if (j["udp"].contains("address")) config_.udp.address = j["udp"]["address"];
     }
     if (j.contains("shared_memory")) {
+        if (!j["shared_memory"].is_object()) throw std::runtime_error("\"shared_memory\" must be an object");
         if (j["shared_memory"].contains("name")) config_.sharedMemory.name = j["shared_memory"]["name"];
     }
     if (j.contains("rest")) {
+        if (!j["rest"].is_object()) throw std::runtime_error("\"rest\" must be an object");
         if (j["rest"].contains("api_url")) config_.rest.apiUrl = j["rest"]["api_url"];
     }
     if (j.contains("websocket")) {
+        if (!j["websocket"].is_object()) throw std::runtime_error("\"websocket\" must be an object");
         if (j["websocket"].contains("url")) config_.websocket.url = j["websocket"]["url"];
     }
 
