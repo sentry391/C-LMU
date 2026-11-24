@@ -1012,7 +1012,7 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     ImGuiWindowClass wc;
     wc.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge |
         ImGuiViewportFlags_NoFocusOnAppearing;
-    // Apply native Win32 topmost state only to these three detached
+    // Apply native Win32 topmost state only to these detached
     // viewports, not to the main application or other tool windows.
     if (overlays.alwaysOnTop)
         wc.ViewportFlagsOverrideSet |= ImGuiViewportFlags_TopMost;
@@ -1051,6 +1051,11 @@ void MainOverlay::renderBroadcastOverlays(int targetDriverId, const GameState* g
     if (allowed(o.session)) renderBroadcastSession(o.session, fresh);
     if (allowed(o.standings)) renderBroadcastStandings(o.standings, fresh);
     if (allowed(o.focusedDriver)) renderBroadcastDriver(o.focusedDriver, autonomous, fresh);
+    // The air-status graphic is independent of the autonomous-only filter:
+    // manual replays and the temporary autopilot suspension must be labelled too.
+    const auto state = replayManager_ ? replayManager_->getState() : ReplayState::IDLE;
+    const auto air = broadcast_overlay::airStatus(o.airStatus, state, fresh, o.editLayout);
+    if (air != broadcast_overlay::AirStatus::Hidden) renderAirStatus(o.airStatus, air);
 }
 
 void MainOverlay::renderBroadcastSession(bool& enabled, bool liveData) {
@@ -1146,6 +1151,39 @@ void MainOverlay::renderBroadcastDriver(bool& enabled, bool autonomous, bool liv
             ImGui::Text("LAST LAP  %s", formatTime(d.lastLapTime).c_str());
         if (std::isfinite(d.bestLapTime) && d.bestLapTime > 0 && d.bestLapTime < 86400)
             ImGui::Text("BEST LAP  %s", formatTime(d.bestLapTime).c_str());
+    }
+    endBroadcastPanel();
+}
+
+
+void MainOverlay::renderAirStatus(bool& enabled, broadcast_overlay::AirStatus status) {
+    using broadcast_overlay::AirStatus;
+    if (beginBroadcastPanel("C-LMU | Live-Replay", enabled, 8, ImVec2(410,270), ImVec2(210,80))) {
+        const char* label = "";
+        ImVec4 background;
+        switch (status) {
+            case AirStatus::Live:
+                label = "DIRECTO"; background = ImVec4(0.73f,0.10f,0.16f,1); break;
+            case AirStatus::Replay:
+                label = "REPETICI\xC3\x93N"; background = ImVec4(0.12f,0.32f,0.66f,1); break;
+            case AirStatus::Transition:
+                label = "TRANSICI\xC3\x93N"; background = ImVec4(0.34f,0.37f,0.42f,1); break;
+            case AirStatus::Preview:
+                label = "VISTA PREVIA"; background = ImVec4(0.34f,0.37f,0.42f,1); break;
+            case AirStatus::Hidden: break;
+        }
+        if (status != AirStatus::Hidden) {
+            const auto pos = ImGui::GetCursorScreenPos();
+            const float width = ImGui::GetContentRegionAvail().x;
+            const float height = ImGui::GetTextLineHeight() + 16;
+            auto* draw = ImGui::GetWindowDrawList();
+            draw->AddRectFilled(pos, ImVec2(pos.x + width, pos.y + height),
+                ImGui::GetColorU32(background), 3.0f);
+            const auto text = ImGui::CalcTextSize(label);
+            draw->AddText(ImVec2(pos.x + (width-text.x)*0.5f, pos.y + (height-text.y)*0.5f),
+                IM_COL32(255,255,255,255), label);
+            ImGui::Dummy(ImVec2(width,height));
+        }
     }
     endBroadcastPanel();
 }

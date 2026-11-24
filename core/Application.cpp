@@ -513,15 +513,16 @@ void Application::mainLoop() {
                 ImGui::MenuItem("Race status", nullptr, &o.session);
                 ImGui::MenuItem("Top five", nullptr, &o.standings);
                 ImGui::MenuItem("Focused driver", nullptr, &o.focusedDriver);
+                ImGui::MenuItem("Live / Replay", nullptr, &o.airStatus);
                 ImGui::Separator();
                 ImGui::MenuItem("Autonomous mode only", nullptr, &o.autonomousOnly);
                 ImGui::MenuItem("Always on top", nullptr, &o.alwaysOnTop);
                 ImGui::MenuItem("Edit layout", nullptr, &o.editLayout);
                 if (ImGui::MenuItem("Reset layout")) mainOverlay_.resetBroadcastLayout();
-                if (ImGui::MenuItem("Enable all")) o.session = o.standings = o.focusedDriver = true;
-                if (ImGui::MenuItem("Disable all")) o.session = o.standings = o.focusedDriver = false;
+                if (ImGui::MenuItem("Enable all")) o.session = o.standings = o.focusedDriver = o.airStatus = true;
+                if (ImGui::MenuItem("Disable all")) o.session = o.standings = o.focusedDriver = o.airStatus = false;
                 ImGui::TextDisabled(o.editLayout ? "Layout preview - disable before broadcast" :
-                    "Locked graphics - hidden during managed replays / stale data");
+                    "Live data panels hidden during managed replays / stale data");
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Connection")) {

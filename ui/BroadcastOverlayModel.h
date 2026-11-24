@@ -4,6 +4,28 @@
 #include <cstdio>
 
 namespace broadcast_overlay {
+// Only the managed replay state machine is authoritative here. SEEKING
+// starts after confirmed activation; COOLDOWN follows confirmed return.
+enum class AirStatus { Hidden, Live, Replay, Transition, Preview };
+inline AirStatus airStatus(bool enabled, ReplayState replayState, bool fresh, bool editing) {
+    if (!enabled) return AirStatus::Hidden;
+    switch (replayState) {
+        case ReplayState::SEEKING:
+        case ReplayState::FOCUSING:
+        case ReplayState::FOCUSING_CAMERA:
+        case ReplayState::PLAYING:
+            return AirStatus::Replay;
+        case ReplayState::ENTERING_REPLAY:
+        case ReplayState::RETURNING_TO_LIVE:
+            return AirStatus::Transition;
+        case ReplayState::IDLE:
+        case ReplayState::COOLDOWN:
+            if (fresh) return AirStatus::Live;
+            return editing ? AirStatus::Preview : AirStatus::Hidden;
+    }
+    return AirStatus::Hidden;
+}
+
 inline bool visible(bool enabled, bool autonomousOnly, bool autonomous,
                     bool replay, bool fresh) {
     return enabled && fresh && !replay && (!autonomousOnly || autonomous);

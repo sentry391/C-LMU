@@ -38,6 +38,7 @@ struct AppConfig {
         bool session = false;
         bool standings = false;
         bool focusedDriver = false;
+        bool airStatus = false;
         bool autonomousOnly = true;
         bool editLayout = false;
         bool alwaysOnTop = true;

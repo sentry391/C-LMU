@@ -74,3 +74,13 @@ it to restore ordinary window stacking. Locked panels request no focus
 on click or appearance. Topmost is a desktop-window feature; LMU should
 use borderless/windowed mode rather than exclusive fullscreen. The
 autonomous-only, stale-feed and replay visibility rules still apply.
+
+
+Live / Replay is an optional fourth panel with its own persisted switch,
+layout and topmost behavior. It is independent of Autonomous mode only,
+so manual and automatic managed replays stay labelled even while
+autopilots are suspended. DIRECTO requires fresh data and an idle/cooldown
+manager; REPETICION follows confirmed replay activation; TRANSICION covers
+the uncertain entry/return phases. This reads the existing ReplayManager
+state only, without extra REST requests or changes to replay timing.
+Replays initiated outside C-LMU are not independently detected by this panel.

@@ -120,3 +120,21 @@ TEST_CASE("Broadcast layout editing allows offline positioning but not replay") 
     CHECK_FALSE(showPanel(true,true,false,false,false,false));
     CHECK(showPanel(true,true,true,false,true,false));
 }
+
+
+TEST_CASE("Air status distinguishes confirmed replay from uncertain transitions") {
+    using broadcast_overlay::AirStatus;
+    using broadcast_overlay::airStatus;
+    CHECK(airStatus(false,ReplayState::PLAYING,true,false)==AirStatus::Hidden);
+    CHECK(airStatus(true,ReplayState::IDLE,true,false)==AirStatus::Live);
+    CHECK(airStatus(true,ReplayState::IDLE,false,false)==AirStatus::Hidden);
+    CHECK(airStatus(true,ReplayState::IDLE,false,true)==AirStatus::Preview);
+    CHECK(airStatus(true,ReplayState::ENTERING_REPLAY,true,false)==AirStatus::Transition);
+    CHECK(airStatus(true,ReplayState::SEEKING,false,false)==AirStatus::Replay);
+    CHECK(airStatus(true,ReplayState::FOCUSING,true,false)==AirStatus::Replay);
+    CHECK(airStatus(true,ReplayState::FOCUSING_CAMERA,true,false)==AirStatus::Replay);
+    CHECK(airStatus(true,ReplayState::PLAYING,true,false)==AirStatus::Replay);
+    CHECK(airStatus(true,ReplayState::RETURNING_TO_LIVE,true,false)==AirStatus::Transition);
+    CHECK(airStatus(true,ReplayState::COOLDOWN,false,false)==AirStatus::Hidden);
+    CHECK(airStatus(true,ReplayState::COOLDOWN,true,false)==AirStatus::Live);
+}

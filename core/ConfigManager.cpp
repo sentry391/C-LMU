@@ -164,6 +164,7 @@ nlohmann::json ConfigManager::toJson() const {
         {"session", config_.broadcastOverlays.session},
         {"standings", config_.broadcastOverlays.standings},
         {"focused_driver", config_.broadcastOverlays.focusedDriver},
+        {"air_status", config_.broadcastOverlays.airStatus},
         {"autonomous_only", config_.broadcastOverlays.autonomousOnly},
         {"edit_layout", config_.broadcastOverlays.editLayout},
         {"always_on_top", config_.broadcastOverlays.alwaysOnTop}
@@ -282,6 +283,7 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
         if (o.contains("session")) config_.broadcastOverlays.session = o["session"];
         if (o.contains("standings")) config_.broadcastOverlays.standings = o["standings"];
         if (o.contains("focused_driver")) config_.broadcastOverlays.focusedDriver = o["focused_driver"];
+        if (o.contains("air_status")) config_.broadcastOverlays.airStatus = o["air_status"];
         if (o.contains("autonomous_only")) config_.broadcastOverlays.autonomousOnly = o["autonomous_only"];
         if (o.contains("edit_layout")) config_.broadcastOverlays.editLayout = o["edit_layout"];
         if (o.contains("always_on_top")) config_.broadcastOverlays.alwaysOnTop = o["always_on_top"];
