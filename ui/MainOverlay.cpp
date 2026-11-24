@@ -335,7 +335,8 @@ void MainOverlay::renderTimingGrid(std::vector<DriverInfo>& drivers, int& highli
             const auto& d = drivers[idx];
             ImGui::TableNextRow();
 
-            bool inBattle = (d.gapNext > 0 && d.gapNext < 1.0f && d.status == DriverStatus::RUNNING);
+            bool inBattle = (d.gapNext > 0 && d.gapNext < 1.0f &&
+                d.lapsBehindNext.value_or(0) == 0 && d.status == DriverStatus::RUNNING);
             bool isHighlighted = (d.id == highlightedDriverId);
             bool isPreferred = driverAutopilot_ && driverAutopilot_->isPreferredCar(d.id);
             bool isAnchored = (anchoredCar_ && d.id == anchoredCar_->getDriverId());
@@ -468,7 +469,7 @@ void MainOverlay::renderTimingGrid(std::vector<DriverInfo>& drivers, int& highli
             else if (d.lapsBehindLeader && *d.lapsBehindLeader > 0)
                 ImGui::Text("+%dL", *d.lapsBehindLeader);
             else if (d.hasGapLeader || d.gapLeader > 0)
-                ImGui::Text("+%s", formatTime(d.gapLeader).c_str());
+                ImGui::Text("+%s", d.gapLeader == 0 ? "0.000" : formatTime(d.gapLeader).c_str());
             else ImGui::TextUnformatted("N/A");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Gap to overall leader");
 
@@ -480,7 +481,7 @@ void MainOverlay::renderTimingGrid(std::vector<DriverInfo>& drivers, int& highli
             else if (d.hasGapNext || d.gapNext > 0) {
                 if (d.gapNext > 0 && d.gapNext < 1.0f && d.status == DriverStatus::RUNNING)
                     ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "%s", formatTime(d.gapNext).c_str());
-                else ImGui::Text("%s", formatTime(d.gapNext).c_str());
+                else ImGui::Text("%s", d.gapNext == 0 ? "0.000" : formatTime(d.gapNext).c_str());
             } else ImGui::TextUnformatted("N/A");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Interval to preceding car in overall classification");
 

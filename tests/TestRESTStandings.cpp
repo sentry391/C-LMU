@@ -70,3 +70,15 @@ TEST_CASE("Timing table orders actual race numbers and keeps missing lap times l
     standings::sort(d,standings::Column::Best,true,true);
     CHECK(d[0].id==1); CHECK(d[3].id==3);
 }
+
+TEST_CASE("Timing gaps sort seconds ahead of lap deficits, unknown last") {
+    std::vector<DriverInfo> d(4);
+    d[0].id=1; d[0].position=1;
+    d[1].id=2; d[1].position=2; d[1].hasGapLeader=true; d[1].gapLeader=4.5f;
+    d[2].id=3; d[2].position=3; d[2].lapsBehindLeader=1; d[2].gapLeader=0.2f;
+    d[3].id=4; d[3].position=4;
+    standings::sort(d,standings::Column::Gap,true,true);
+    CHECK(d[0].id==1); CHECK(d[1].id==2); CHECK(d[2].id==3); CHECK(d[3].id==4);
+    standings::sort(d,standings::Column::Gap,false,true);
+    CHECK(d[0].id==3); CHECK(d[1].id==2); CHECK(d[2].id==1); CHECK(d[3].id==4);
+}
