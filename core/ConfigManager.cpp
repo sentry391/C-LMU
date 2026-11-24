@@ -164,7 +164,8 @@ nlohmann::json ConfigManager::toJson() const {
         {"session", config_.broadcastOverlays.session},
         {"standings", config_.broadcastOverlays.standings},
         {"focused_driver", config_.broadcastOverlays.focusedDriver},
-        {"autonomous_only", config_.broadcastOverlays.autonomousOnly}
+        {"autonomous_only", config_.broadcastOverlays.autonomousOnly},
+        {"edit_layout", config_.broadcastOverlays.editLayout}
     };
 
     return j;
@@ -281,6 +282,7 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
         if (o.contains("standings")) config_.broadcastOverlays.standings = o["standings"];
         if (o.contains("focused_driver")) config_.broadcastOverlays.focusedDriver = o["focused_driver"];
         if (o.contains("autonomous_only")) config_.broadcastOverlays.autonomousOnly = o["autonomous_only"];
+        if (o.contains("edit_layout")) config_.broadcastOverlays.editLayout = o["edit_layout"];
     }
     if (j.contains("ui")) {
         const auto& u = j["ui"];

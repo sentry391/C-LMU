@@ -515,9 +515,12 @@ void Application::mainLoop() {
                 ImGui::MenuItem("Focused driver", nullptr, &o.focusedDriver);
                 ImGui::Separator();
                 ImGui::MenuItem("Autonomous mode only", nullptr, &o.autonomousOnly);
+                ImGui::MenuItem("Edit layout", nullptr, &o.editLayout);
+                if (ImGui::MenuItem("Reset layout")) mainOverlay_.resetBroadcastLayout();
                 if (ImGui::MenuItem("Enable all")) o.session = o.standings = o.focusedDriver = true;
                 if (ImGui::MenuItem("Disable all")) o.session = o.standings = o.focusedDriver = false;
-                ImGui::TextDisabled("Hidden during managed replays / stale data");
+                ImGui::TextDisabled(o.editLayout ? "Layout preview - disable before broadcast" :
+                    "Locked graphics - hidden during managed replays / stale data");
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Connection")) {

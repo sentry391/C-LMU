@@ -981,29 +981,47 @@ void MainOverlay::renderAutopilotStats() {
 }
 
 
-// Broadcast panels are independent, opt-in, and never issue control commands.
-// Keep a stable native window title and a visible title bar for positioning.
+// Broadcast panels never issue camera or replay commands. Stable titles
+// keep ImGui layout keys and window-capture targets consistent.
 namespace {
-bool beginBroadcastPanel(const char* title, bool& enabled, ImVec2 offset, ImVec2 size) {
-    const auto* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + offset.x, vp->Pos.y + offset.y), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
-    ImGuiWindowClass wc;
-    wc.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge;
-    ImGui::SetNextWindowClass(&wc);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.055f,0.07f,0.09f,1.0f));
-    ImGui::PushStyleColor(ImGuiCol_TitleBg, ImVec4(0.10f,0.13f,0.16f,1.0f));
-    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.10f,0.13f,0.16f,1.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14,12));
-    return ImGui::Begin(title, &enabled, ImGuiWindowFlags_NoDocking |
-        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing);
-}
 void endBroadcastPanel() {
     ImGui::End();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(3);
 }
 const ImVec4 accent(0.35f,0.90f,0.83f,1.0f);
+void layoutPlaceholder(const char* title) {
+    ImGui::TextColored(accent, "%s", title);
+    ImGui::Separator();
+    ImGui::TextDisabled("LAYOUT PREVIEW");
+    ImGui::TextWrapped("Waiting for live data. Move or resize this window.");
+}
+}
+
+bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned bit,
+                                      ImVec2 offset, ImVec2 size) {
+    const bool editing = config_->get().broadcastOverlays.editLayout;
+    const auto* vp = ImGui::GetMainViewport();
+    const bool reset = (broadcastResetMask_ & bit) != 0;
+    const auto cond = reset ? ImGuiCond_Always : ImGuiCond_FirstUseEver;
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + offset.x, vp->WorkPos.y + offset.y), cond);
+    ImGui::SetNextWindowSize(size, cond);
+    broadcastResetMask_ &= ~bit;
+    ImGui::SetNextWindowSizeConstraints(size, ImVec2(1800,1400));
+    ImGuiWindowClass wc;
+    wc.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge;
+    if (!editing) wc.ViewportFlagsOverrideSet |= ImGuiViewportFlags_NoDecoration;
+    ImGui::SetNextWindowClass(&wc);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.055f,0.07f,0.09f,1.0f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBg, ImVec4(0.10f,0.13f,0.16f,1.0f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.10f,0.13f,0.16f,1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14,12));
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDocking |
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing;
+    if (!editing) flags |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
+        ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus;
+    return ImGui::Begin(title, editing ? &enabled : nullptr, flags);
 }
 
 void MainOverlay::renderBroadcastOverlays(int targetDriverId, const GameState* gameState) {
@@ -1019,16 +1037,21 @@ void MainOverlay::renderBroadcastOverlays(int targetDriverId, const GameState* g
         driverAutopilot_ && driverAutopilot_->isEnabled() && targetDriverId < 0 &&
         (!anchoredCar_ || !anchoredCar_->isAnchored());
     auto allowed = [&](bool enabled) {
-        return broadcast_overlay::visible(enabled, o.autonomousOnly, autonomous, replay, fresh);
+        return broadcast_overlay::showPanel(enabled, o.autonomousOnly, autonomous, replay, fresh, o.editLayout);
     };
-    if (allowed(o.session)) renderBroadcastSession(o.session);
-    if (allowed(o.standings)) renderBroadcastStandings(o.standings);
-    if (allowed(o.focusedDriver)) renderBroadcastDriver(o.focusedDriver, autonomous);
+    if (allowed(o.session)) renderBroadcastSession(o.session, fresh);
+    if (allowed(o.standings)) renderBroadcastStandings(o.standings, fresh);
+    if (allowed(o.focusedDriver)) renderBroadcastDriver(o.focusedDriver, autonomous, fresh);
 }
 
-void MainOverlay::renderBroadcastSession(bool& enabled) {
+void MainOverlay::renderBroadcastSession(bool& enabled, bool liveData) {
     const auto& s = cachedSession_;
-    if (beginBroadcastPanel("C-LMU | Race status", enabled, ImVec2(25,65), ImVec2(310,152))) {
+    if (beginBroadcastPanel("C-LMU | Race status", enabled, 1, ImVec2(25,65), ImVec2(320,170))) {
+        if (!liveData) {
+            layoutPlaceholder("RACE STATUS");
+            endBroadcastPanel();
+            return;
+        }
         ImGui::TextColored(accent, "RACE STATUS");
         ImGui::Separator();
         if (!s.trackName.empty()) ImGui::TextWrapped("%s", s.trackName.c_str());
@@ -1050,10 +1073,15 @@ void MainOverlay::renderBroadcastSession(bool& enabled) {
     endBroadcastPanel();
 }
 
-void MainOverlay::renderBroadcastStandings(bool& enabled) {
-    auto rows = broadcast_overlay::leaders(driverList_->getAll());
-    if (rows.empty()) return;
-    if (beginBroadcastPanel("C-LMU | Top five", enabled, ImVec2(25,240), ImVec2(365,230))) {
+void MainOverlay::renderBroadcastStandings(bool& enabled, bool liveData) {
+    auto rows = liveData ? broadcast_overlay::leaders(driverList_->getAll()) : std::vector<DriverInfo>{};
+    if (rows.empty() && !config_->get().broadcastOverlays.editLayout) return;
+    if (beginBroadcastPanel("C-LMU | Top five", enabled, 2, ImVec2(25,255), ImVec2(365,240))) {
+        if (rows.empty()) {
+            layoutPlaceholder("OVERALL / TOP FIVE");
+            endBroadcastPanel();
+            return;
+        }
         ImGui::TextColored(accent, "OVERALL  /  TOP %d", static_cast<int>(rows.size()));
         ImGui::Separator();
         if (ImGui::BeginTable("##broadcastTop", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
@@ -1076,15 +1104,21 @@ void MainOverlay::renderBroadcastStandings(bool& enabled) {
     endBroadcastPanel();
 }
 
-void MainOverlay::renderBroadcastDriver(bool& enabled, bool autonomous) {
+void MainOverlay::renderBroadcastDriver(bool& enabled, bool autonomous, bool liveData) {
     // Use the last successful camera selection, not just an intended target.
-    if (!camSystem_) return;
-    const int id = camSystem_->getCurrentDriverId();
-    if (id < 0 || (autonomous && id != driverAutopilot_->getCurrentDriverId())) return;
-    const auto driver = driverList_->getById(id);
-    if (!driver || driver->name.empty()) return;
-    const auto& d = *driver;
-    if (beginBroadcastPanel("C-LMU | Focused driver", enabled, ImVec2(410,65), ImVec2(365,180))) {
+    const int id = camSystem_ ? camSystem_->getCurrentDriverId() : -1;
+    const bool validTarget = liveData && id >= 0 &&
+        (!autonomous || id == driverAutopilot_->getCurrentDriverId());
+    const auto driver = validTarget ? driverList_->getById(id) : std::optional<DriverInfo>{};
+    const bool available = driver && !driver->name.empty();
+    if (!available && !config_->get().broadcastOverlays.editLayout) return;
+    if (beginBroadcastPanel("C-LMU | Focused driver", enabled, 4, ImVec2(410,65), ImVec2(365,180))) {
+        if (!available) {
+            layoutPlaceholder("ON CAMERA");
+            endBroadcastPanel();
+            return;
+        }
+        const auto& d = *driver;
         ImGui::TextColored(accent, "ON CAMERA");
         ImGui::Separator();
         if (!d.carNumber.empty()) {

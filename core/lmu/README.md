@@ -57,3 +57,12 @@ They are opaque native windows, suitable for testing window capture, not
 transparent in-game injected graphics. Live panels disappear during managed
 replays and when race snapshots stop for more than two seconds. No command
 or acquisition behavior is changed. Missing optional data are omitted.
+
+
+Edit layout enables window title bars, movement, resizing and offline
+placeholders for enabled panels. Disable Edit layout before broadcast to
+lock the window geometry and hide the title bars; no placeholder is shown
+in locked mode. Reset layout restores each panel's default rectangle the
+next time it is displayed. Both modes hide graphics during managed replays.
+OBS window capture and the Windows viewport decorations must be checked
+on the target machine; no game injection or transparency is implemented.

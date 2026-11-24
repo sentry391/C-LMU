@@ -111,3 +111,12 @@ TEST_CASE("Broadcast leaders sort classified drivers and never invent gaps") {
     CHECK(broadcast_overlay::remaining(3661)=="01:01:01");
     CHECK(broadcast_overlay::remaining(0).empty());
 }
+
+TEST_CASE("Broadcast layout editing allows offline positioning but not replay") {
+    using broadcast_overlay::showPanel;
+    CHECK(showPanel(true,true,false,false,false,true));
+    CHECK_FALSE(showPanel(false,true,false,false,false,true));
+    CHECK_FALSE(showPanel(true,true,true,true,true,true));
+    CHECK_FALSE(showPanel(true,true,false,false,false,false));
+    CHECK(showPanel(true,true,true,false,true,false));
+}
