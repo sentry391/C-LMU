@@ -34,9 +34,12 @@ SHM has a dedicated worker with a 20 ms target interval, owning all native
 handles. A synchronized queue holds up to 256 samples. The application
 drains all samples in order after HTTP calls, with explicit overflow/remap
 counters and reference-only detector recovery. GUI/camera/autopilot
-publishes remain capped at 100 ms. REST commands still run on the
-application thread; acquisition is independent, but processing latency
-can increase while an HTTP call is pending. After ten seconds without
+publishes remain capped at 100 ms. Periodic REST metadata GET requests
+run in a second worker with independent WinHTTP handles. REST camera and
+replay commands remain serialized on the application thread; acquisition
+is independent, but incident processing latency can increase while a
+command is pending. Shutdown joins both workers; an outstanding metadata
+HTTP request may delay shutdown until its configured timeout. After ten seconds without
 a changed native snapshot the worker remaps (including when paused).
 During a stale feed the last UI view is retained and driver commands
 are withheld. To deliberately use REST classification

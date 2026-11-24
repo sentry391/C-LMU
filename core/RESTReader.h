@@ -12,6 +12,9 @@ public:
     ~RESTReader() override;
 
     bool connect() override;
+    // Open a command transport without polling standings.
+    bool connectTransport();
+    const std::string& baseUrl() const { return baseUrl_; }
     void disconnect() override;
     bool isConnected() const override;
     std::string getSourceName() const override;

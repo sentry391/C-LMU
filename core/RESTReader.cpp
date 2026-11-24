@@ -48,7 +48,7 @@ bool RESTReader::parseUrl() {
     return true;
 }
 
-bool RESTReader::connect() {
+bool RESTReader::connectTransport() {
     disconnect();
     hSession_ = WinHttpOpen(L"LMUBroadcast/1.0",
                            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
@@ -70,6 +70,13 @@ bool RESTReader::connect() {
         return false;
     }
 
+    connected_ = true;
+    lastPollTime_ = std::chrono::steady_clock::now();
+    return true;
+}
+
+bool RESTReader::connect() {
+    if (!connectTransport()) return false;
     bool serverOk = !httpGetInternal("/rest/watch/standings").empty();
 
     connected_ = serverOk;

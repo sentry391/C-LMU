@@ -64,7 +64,14 @@ private:
 #ifdef HAVE_LMU_SDK
     std::unique_ptr<SHMReader> shm_;
     std::jthread nativeWorker_;
+    std::jthread metadataWorker_;
     void runNativeWorker(std::stop_token stop);
+    void runMetadataWorker(std::stop_token stop, std::string baseUrl);
+    mutable std::mutex metadataMutex_;
+    std::optional<GameState> metadataLatest_;
+    std::chrono::steady_clock::time_point metadataCapturedAt_{};
+    uint64_t metadataGeneration_ = 0;
+    uint64_t consumedMetadataGeneration_ = 0;
 #endif
     NativeSampleQueue nativeQueue_;
     int lastMatchedDrivers_ = -1;

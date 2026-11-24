@@ -34,20 +34,32 @@ bool HybridReader::connect() {
         nativeWorker_ = std::jthread([this](std::stop_token stop) { runNativeWorker(stop); });
     }
 #endif
-    if (rest_) rest_->setPollIntervalMs(usesIndependentIncidentSamples() ? 500 : 100);
-    const bool restOk = rest_ && rest_->connect();
-    restSampleAt_ = std::chrono::steady_clock::now();
-    nextRestAttempt_ = restSampleAt_ + std::chrono::seconds(3);
+    bool restOk = false;
+    if (rest_) {
+        if (usesIndependentIncidentSamples()) {
+#ifdef HAVE_LMU_SDK
+            auto url = rest_->baseUrl();
+            metadataWorker_ = std::jthread([this, url = std::move(url)](std::stop_token stop) {
+                runMetadataWorker(stop, url);
+            });
+#endif
+            // Independent WinHTTP handles; no blocking HTTP probe on the UI.
+            rest_->connectTransport();
+        } else {
+            restOk = rest_->connect();
+        }
+    }
+    nextRestAttempt_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     return nativeQueue_.status().mapped || restOk;
 }
 
 void HybridReader::disconnect() {
 #ifdef HAVE_LMU_SDK
     // Join before resetting the queue or destroying the SHM reader.
-    if (nativeWorker_.joinable()) {
-        nativeWorker_.request_stop();
-        nativeWorker_.join();
-    }
+    if (nativeWorker_.joinable()) nativeWorker_.request_stop();
+    if (metadataWorker_.joinable()) metadataWorker_.request_stop();
+    if (nativeWorker_.joinable()) nativeWorker_.join();
+    if (metadataWorker_.joinable()) metadataWorker_.join();
 #endif
     if (rest_) rest_->disconnect();
     resetSampling();
@@ -55,7 +67,8 @@ void HybridReader::disconnect() {
 }
 
 bool HybridReader::isConnected() const {
-    return nativeQueue_.status().mapped || (rest_ && rest_->isConnected());
+    return usesIndependentIncidentSamples() ? (nativeQueue_.status().mapped || restFresh())
+        : (rest_ && rest_->isConnected());
 }
 
 std::string HybridReader::getSourceName() const {
@@ -80,7 +93,7 @@ std::string HybridReader::getSharedMemoryStatus() const {
             status += ", worker_age_ms=" + std::to_string(age);
         }
         status += ", REST=" + std::string(restFresh() ? "ready" :
-            (rest_ && rest_->isConnected() ? "awaiting/stale" : "offline"));
+            (lastRest_ ? "stale" : "offline/awaiting"));
         status += ", last_matched=" + std::to_string(lastMatchedDrivers_) +
                   ", command_ids=" + std::to_string(restFresh() ? commandIds_.size() : 0) +
                   ", incident_samples=" + std::to_string(incidentSamples_) +
@@ -96,6 +109,14 @@ std::string HybridReader::getSharedMemoryStatus() const {
 
 void HybridReader::resetSampling() {
     nativeQueue_.reset();
+#ifdef HAVE_LMU_SDK
+    {
+        std::lock_guard guard(metadataMutex_);
+        metadataLatest_.reset();
+        metadataCapturedAt_ = {};
+        metadataGeneration_ = consumedMetadataGeneration_ = 0;
+    }
+#endif
     lastRest_.reset();
     lastShm_.reset();
     incidentSamplesPending_.clear();
@@ -153,6 +174,49 @@ void HybridReader::runNativeWorker(std::stop_token stop) {
     shm_->disconnect();
     nativeQueue_.setStatus("Native worker stopped", false);
 }
+
+void HybridReader::runMetadataWorker(std::stop_token stop, std::string baseUrl) {
+    using Clock = NativeSampleQueue::Clock;
+    // Every HTTP GET and its WinHTTP handles belong exclusively to this worker.
+    RESTReader metadata(baseUrl);
+    metadata.setPollIntervalMs(500);
+    auto nextAttempt = Clock::now();
+    auto lastSuccess = nextAttempt;
+    auto invalidate = [&] {
+        std::lock_guard guard(metadataMutex_);
+        metadataLatest_.reset();
+        metadataCapturedAt_ = {};
+        ++metadataGeneration_;
+    };
+    try {
+        while (!stop.stop_requested()) {
+            auto now = Clock::now();
+            if (!metadata.isConnected() && now >= nextAttempt) {
+                metadata.connect();
+                nextAttempt = Clock::now() + std::chrono::seconds(3);
+                lastSuccess = Clock::now();
+            }
+            if (metadata.isConnected()) {
+                if (auto data = metadata.poll()) {
+                    lastSuccess = Clock::now();
+                    std::lock_guard guard(metadataMutex_);
+                    metadataLatest_ = std::move(*data);
+                    metadataCapturedAt_ = lastSuccess;
+                    ++metadataGeneration_;
+                } else if (Clock::now() - lastSuccess > std::chrono::seconds(2)) {
+                    metadata.disconnect();
+                    invalidate();
+                    nextAttempt = Clock::now() + std::chrono::seconds(3);
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        }
+    } catch (const std::exception& ex) {
+        std::cerr << "[HybridReader] Metadata worker stopped: " << ex.what() << "\n";
+    }
+    metadata.disconnect();
+    invalidate();
+}
 #endif
 
 bool HybridReader::usesIndependentIncidentSamples() const {
@@ -175,28 +239,22 @@ std::optional<GameState> HybridReader::poll() {
 #ifdef HAVE_LMU_SDK
     using Clock = NativeSampleQueue::Clock;
     auto now = Clock::now();
-    // REST is optional for acquiring race information. Retry failed
-    // metadata/command connections without closing the native mapping.
-    now = Clock::now();
     bool restChanged = false;
     if (rest_ && !rest_->isConnected() && now >= nextRestAttempt_) {
-        rest_->connect();
-        restSampleAt_ = Clock::now();
-        nextRestAttempt_ = restSampleAt_ + std::chrono::seconds(3);
+        rest_->connectTransport();
+        nextRestAttempt_ = Clock::now() + std::chrono::seconds(3);
     }
-    if (rest_ && rest_->isConnected()) {
-        if (auto metadata = rest_->poll()) {
-            lastRest_ = std::move(*metadata);
-            restSampleAt_ = Clock::now();
+    {
+        std::lock_guard guard(metadataMutex_);
+        if (consumedMetadataGeneration_ != metadataGeneration_) {
+            lastRest_ = metadataLatest_;
+            restSampleAt_ = metadataCapturedAt_;
+            consumedMetadataGeneration_ = metadataGeneration_;
             restChanged = true;
-        } else if (Clock::now() - restSampleAt_ > std::chrono::seconds(2)) {
-            rest_->disconnect();
-            lastRest_.reset();
-            nextRestAttempt_ = Clock::now() + std::chrono::seconds(3);
         }
     }
-    // Drain AFTER potentially blocking HTTP so samples acquired during the
-    // request are consumed in chronological order, not overwritten by latest.
+    // Drain the native queue in chronological order. Commands may still
+    // block the consumer; neither acquisition worker is held by them.
     auto batch = nativeQueue_.drain();
     if (batch.discontinuity) {
         nativeDiscontinuity_ = true;
