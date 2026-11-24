@@ -108,14 +108,18 @@ bool WebSocketReader::connectInternal() {
         return false;
     }
 
-    connected_ = true;
-
     // Send subscription
     std::string sub = R"({"mType":"subscribe","msg":{"type":"all"}})";
-    WinHttpWebSocketSend(hWebSocket_,
+    if (WinHttpWebSocketSend(hWebSocket_,
         WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
-        const_cast<char*>(sub.data()), static_cast<DWORD>(sub.size()));
-
+        const_cast<char*>(sub.data()), static_cast<DWORD>(sub.size())) != ERROR_SUCCESS) {
+        WinHttpCloseHandle(hWebSocket_);
+        hWebSocket_ = nullptr;
+        WinHttpCloseHandle(hSession_);
+        hSession_ = nullptr;
+        return false;
+    }
+    connected_ = true;
     return true;
 }
 
@@ -180,6 +184,7 @@ bool WebSocketReader::sendCameraCommand(int /*cameraId*/, int /*driverId*/) {
 void WebSocketReader::receiveLoop() {
     std::vector<char> buf(65536);
     std::string pendingMessage;
+    bool discardMessage = false;
     constexpr size_t MAX_MESSAGE_SIZE = 4 * 1024 * 1024;
     int reconnectDelay = 1000;
 
@@ -202,6 +207,11 @@ void WebSocketReader::receiveLoop() {
         if (hr != S_OK || bufferType == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) {
             connected_ = false;
             pendingMessage.clear();
+            discardMessage = false;
+            {
+                std::lock_guard<std::mutex> lock(stateMutex_);
+                latestState_.reset();
+            }
             if (hWebSocket_) {
                 // Release the socket handle after receive has completed or failed.
                 WinHttpCloseHandle(hWebSocket_);
@@ -219,9 +229,10 @@ void WebSocketReader::receiveLoop() {
 
         if (bufferType == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE ||
             bufferType == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
-            if (bytesRead > MAX_MESSAGE_SIZE - pendingMessage.size()) {
-                // Drop an oversized/incomplete message rather than growing memory indefinitely.
+            if (discardMessage || bytesRead > MAX_MESSAGE_SIZE - pendingMessage.size()) {
+                // Discard the entire oversized message, including subsequent fragments.
                 pendingMessage.clear();
+                discardMessage = bufferType != WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE;
                 continue;
             }
 
