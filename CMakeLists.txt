@@ -245,5 +245,10 @@ endif()
 target_link_libraries(${PROJECT_NAME}_tests PRIVATE winhttp)
 
 # ---- Tools ----
-add_subdirectory(tools/LMUStatus)
+# LMUStatus is optional; skip it when its source file is not present in this checkout.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/LMUStatus/main.cpp")
+    add_subdirectory(tools/LMUStatus)
+else()
+    message(WARNING "Skipping LMUStatus: tools/LMUStatus/main.cpp is missing")
+endif()
 
