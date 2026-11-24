@@ -37,6 +37,9 @@ private:
     std::atomic<bool> connected_{false};
     std::atomic<bool> shutdown_{false};
 
+    // Serialize public lifecycle calls and protect handle creation/cleanup.
+    std::mutex lifecycleMutex_;
+    std::mutex handlesMutex_;
     std::thread receiveThread_;
     std::mutex stateMutex_;
     std::optional<GameState> latestState_;
