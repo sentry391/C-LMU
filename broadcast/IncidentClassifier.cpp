@@ -144,20 +144,25 @@ std::vector<Incident> IncidentClassifier::process(std::vector<Incident> raw, con
         const char* ignoreReason = nullptr;
 
         if (hasImpact) {
+            // A moderate spin is corroborating crash evidence when it occurs
+            // in the same batch as a real impact. Keep this in the impact
+            // branch: an else-if here would make the hasImpact arm unreachable.
+            const bool spinCorroboratesImpact =
+                hasSpin && spinMag >= IncidentConfig::SpinPrimaryMinMagnitude;
             bool eligible = hasRawAccident ||
                 isCarContact ||
                 impactMag >= static_cast<float>(IncidentConfig::ImpactLightMax) ||
                 (impactMag >= static_cast<float>(IncidentConfig::ImpactMinMagnitude) &&
-                 (realBodyDamage || stoppedState));
+                 (realBodyDamage || stoppedState)) ||
+                spinCorroboratesImpact;
             if (eligible) {
                 primary = IncidentType::ACCIDENT;
-                mag = impactMag;
+                mag = spinCorroboratesImpact ? (std::max)(impactMag, spinMag) : impactMag;
             } else {
                 ignoreReason = "LIGHT_IMPACT_WITHOUT_ADDITIONAL_EVIDENCE";
             }
         } else if (hasSpin && spinMag >= IncidentConfig::SpinPrimaryMinMagnitude &&
-               (hasImpact ||
-                (spinMag >= IncidentConfig::SpinHighMinMagnitude && realBodyDamage))) {
+               spinMag >= IncidentConfig::SpinHighMinMagnitude && realBodyDamage) {
             // A spin that ends up with real crash evidence (body damage or
             // detached parts) is a crash into the environment; the SDK often
             // reports no raw impact magnitude for wall hits. A moderate spin
