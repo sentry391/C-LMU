@@ -1,0 +1,17 @@
+# LMU Shared Memory compatibility backend
+
+The Windows x64 built-in backend is based on the MIT-licensed wire layout from
+https://github.com/TinyPedal/pyLMUSharedMemory/tree/e9b71b65e52a67488eecf70505112ea2921f3b46.
+Only fields consumed by C-LMU are represented; unused bytes are opaque.
+The exact size and field offsets are asserted at compile time and were compared
+with the current locally supplied official SDK's Windows x64 record layout.
+The official SDK remains selectable using -DLMU_SDK_PATH=...; the same checks
+then verify its ABI. The built-in backend uses current named synchronization
+objects and maps LMU_Data read-only. It never resets the game's lock or edits
+event entries.
+
+Builds using this backend are previews until validated against live LMU.
+Matching sizes/offsets does not guarantee compatibility with future game
+updates or actual event delivery. No official SDK header is included here.
+
+Configure -DLMU_COMPAT_SHM=OFF without an SDK for a REST-only build.

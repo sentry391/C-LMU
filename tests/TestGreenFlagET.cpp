@@ -1,6 +1,6 @@
 #include <doctest/doctest.h>
 #include "core/SHMReader.h"
-#include <SharedMemoryInterface.hpp>
+#include "core/lmu/SharedMemoryBackend.h"
 #include "broadcast/IncidentDetector.h"
 #include "broadcast/ImpactDetector.h"
 #include "broadcast/IncidentConfig.h"

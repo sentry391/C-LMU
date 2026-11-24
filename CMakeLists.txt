@@ -9,7 +9,8 @@ add_definitions(-DUNICODE -D_UNICODE)
 # SDK path for Le Mans Ultimate SharedMemoryInterface
 # Configure via: cmake -DLMU_SDK_PATH="C:/path/to/SharedMemoryInterface" ..
 set(LMU_SDK_PATH "" CACHE PATH "Path to LMU SharedMemoryInterface SDK (Support/SharedMemoryInterface folder)")
-option(LMU_REQUIRE_SDK "Fail configuration rather than build without Shared Memory" OFF)
+option(LMU_REQUIRE_SDK "Fail configuration rather than build without official SDK" OFF)
+option(LMU_COMPAT_SHM "Build with the built-in LMU-compatible reader when no official SDK is supplied" ON)
 if(LMU_REQUIRE_SDK AND NOT LMU_SDK_PATH)
     message(FATAL_ERROR "Shared Memory build requires -DLMU_SDK_PATH=<SDK directory>")
 endif()
@@ -19,6 +20,14 @@ if(LMU_SDK_PATH)
             message(FATAL_ERROR "LMU SDK header missing: ${LMU_SDK_PATH}/${header}")
         endif()
     endforeach()
+endif()
+set(LMU_HAS_SHM OFF)
+if(LMU_SDK_PATH OR LMU_COMPAT_SHM)
+    set(LMU_HAS_SHM ON)
+endif()
+if(LMU_COMPAT_SHM AND NOT LMU_SDK_PATH)
+    add_compile_definitions(CLMU_SHARED_MEMORY_COMPAT)
+    message(STATUS "Using built-in LMU Shared Memory compatibility backend")
 endif()
 
 # ---- Dependencies: prefer vcpkg, fallback to vendored ----
@@ -102,9 +111,9 @@ set(PROJECT_SOURCES
     resource.rc
 )
 
-if(LMU_SDK_PATH)
+if(LMU_HAS_SHM)
     list(APPEND PROJECT_SOURCES core/SHMReader.cpp)
-    message(STATUS "Including SHMReader (SDK found at ${LMU_SDK_PATH})")
+    message(STATUS "Including SHMReader")
     add_compile_definitions(HAVE_LMU_SDK)
 else()
     message(WARNING "LMU_SDK_PATH not set - SHMReader excluded from build")
@@ -137,8 +146,8 @@ endif()
 if(LMU_SDK_PATH)
     target_include_directories(${PROJECT_NAME} PRIVATE "${LMU_SDK_PATH}")
     message(STATUS "LMU SDK found at: ${LMU_SDK_PATH}")
-else()
-    message(WARNING "LMU_SDK_PATH not set. SHMReader will not compile without SDK headers. Set with -DLMU_SDK_PATH=...")
+elseif(NOT LMU_HAS_SHM)
+    message(WARNING "Shared Memory explicitly disabled")
 endif()
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
@@ -219,7 +228,7 @@ set(TEST_SOURCES
     broadcast/ClassFocusTracker.cpp
 )
 
-if(LMU_SDK_PATH)
+if(LMU_HAS_SHM)
     list(APPEND TEST_SOURCES
         tests/TestSHMReader.cpp
         tests/TestHybridReader.cpp
@@ -227,7 +236,7 @@ if(LMU_SDK_PATH)
         core/SHMReader.cpp
         core/HybridReader.cpp
     )
-    message(STATUS "Including SHM/HybridReader tests (SDK found)")
+    message(STATUS "Including SHM/HybridReader tests")
 else()
     message(WARNING "LMU_SDK_PATH not set - skipping SHM/HybridReader tests")
 endif()
