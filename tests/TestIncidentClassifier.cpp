@@ -446,6 +446,26 @@ TEST_CASE("Classifier: ACCIDENT right after a SPIN is never suppressed (priority
     CHECK(accident);
 }
 
+TEST_CASE("Classifier: moderate spin corroborates a light impact into ACCIDENT") {
+    IncidentClassifier cl;
+    GameState st;
+    st.gameTime = 100.0f;
+    DriverInfo d = baseDriver(18);
+    d.speed = 130.0f;
+    st.drivers.push_back(d);
+
+    auto out = cl.process({
+        rawEvent(18, IncidentType::IMPACT, 99.9f, 0.2f),
+        rawEvent(18, IncidentType::SPIN, 99.9f, 0.8f)
+    }, st);
+
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].type == IncidentType::ACCIDENT);
+    CHECK(out[0].magnitude == doctest::Approx(0.8f));
+    CHECK(find(out[0].modifiers.begin(), out[0].modifiers.end(),
+               IncidentType::SPIN) != out[0].modifiers.end());
+}
+
 TEST_CASE("Classifier: light spin (oversteer/correction) is NOT a standalone SPIN") {
     IncidentClassifier cl;
     GameState st;
