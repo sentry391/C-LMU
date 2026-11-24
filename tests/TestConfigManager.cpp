@@ -75,12 +75,14 @@ TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
     CHECK_FALSE(source.get().broadcastOverlays.standings);
     CHECK_FALSE(source.get().broadcastOverlays.focusedDriver);
     CHECK_FALSE(source.get().broadcastOverlays.airStatus);
+    CHECK(source.get().broadcastOverlays.towerMode == 0);
     CHECK(source.get().broadcastOverlays.autonomousOnly);
     CHECK_FALSE(source.get().broadcastOverlays.editLayout);
     CHECK(source.get().broadcastOverlays.alwaysOnTop);
     source.get().broadcastOverlays.session = true;
     source.get().broadcastOverlays.focusedDriver = true;
     source.get().broadcastOverlays.airStatus = true;
+    source.get().broadcastOverlays.towerMode = 2;
     source.get().broadcastOverlays.autonomousOnly = false;
     source.get().broadcastOverlays.editLayout = true;
     source.get().broadcastOverlays.alwaysOnTop = false;
@@ -91,6 +93,7 @@ TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
     CHECK_FALSE(loaded.get().broadcastOverlays.standings);
     CHECK(loaded.get().broadcastOverlays.focusedDriver);
     CHECK(loaded.get().broadcastOverlays.airStatus);
+    CHECK(loaded.get().broadcastOverlays.towerMode == 2);
     CHECK_FALSE(loaded.get().broadcastOverlays.autonomousOnly);
     CHECK(loaded.get().broadcastOverlays.editLayout);
     CHECK_FALSE(loaded.get().broadcastOverlays.alwaysOnTop);

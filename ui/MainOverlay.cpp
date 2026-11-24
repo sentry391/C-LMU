@@ -1,5 +1,6 @@
 #include "MainOverlay.h"
 #include "BroadcastOverlayModel.h"
+#include "BroadcastTheme.h"
 #include "core/Standings.h"
 #include "core/ConfigManager.h"
 #include "core/CameraSystem.h"
@@ -989,9 +990,9 @@ void endBroadcastPanel() {
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(3);
 }
-const ImVec4 accent(0.35f,0.90f,0.83f,1.0f);
+const auto& accent = BroadcastTheme::accent;
 void layoutPlaceholder(const char* title) {
-    ImGui::TextColored(accent, "%s", title);
+    BroadcastTheme::band(title, BroadcastTheme::header);
     ImGui::Separator();
     ImGui::TextDisabled("LAYOUT PREVIEW");
     ImGui::TextWrapped("Waiting for live data. Move or resize this window.");
@@ -1021,9 +1022,9 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     if (!editing) wc.ViewportFlagsOverrideSet |= ImGuiViewportFlags_NoDecoration |
         ImGuiViewportFlags_NoFocusOnClick;
     ImGui::SetNextWindowClass(&wc);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.055f,0.07f,0.09f,1.0f));
-    ImGui::PushStyleColor(ImGuiCol_TitleBg, ImVec4(0.10f,0.13f,0.16f,1.0f));
-    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.10f,0.13f,0.16f,1.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, BroadcastTheme::panel);
+    ImGui::PushStyleColor(ImGuiCol_TitleBg, BroadcastTheme::header);
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, BroadcastTheme::header);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14,12));
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoDocking |
         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing;
@@ -1066,12 +1067,11 @@ void MainOverlay::renderBroadcastSession(bool& enabled, bool liveData) {
             endBroadcastPanel();
             return;
         }
-        ImGui::TextColored(accent, "RACE STATUS");
-        ImGui::Separator();
+        BroadcastTheme::band("C-LMU   /   RACE STATUS", BroadcastTheme::header);
         if (!s.trackName.empty()) ImGui::TextWrapped("%s", s.trackName.c_str());
         if (!s.session.empty()) ImGui::TextUnformatted(s.session.c_str());
         const char* flag = nullptr;
-        ImVec4 flagColor = accent;
+        ImVec4 flagColor = BroadcastTheme::green;
         if (s.gamePhase == 8) { flag = "SESSION FINISHED"; flagColor = ImVec4(1,1,1,1); }
         else if (s.gamePhase == 6 || s.isFullCourseYellow || s.isSafetyCar) {
             flag = "FCY / SAFETY CAR"; flagColor = ImVec4(1,0.78f,0.22f,1);
@@ -1088,73 +1088,127 @@ void MainOverlay::renderBroadcastSession(bool& enabled, bool liveData) {
 }
 
 void MainOverlay::renderBroadcastStandings(bool& enabled, bool liveData) {
-    auto rows = liveData ? broadcast_overlay::leaders(driverList_->getAll()) : std::vector<DriverInfo>{};
-    if (rows.empty() && !config_->get().broadcastOverlays.editLayout) return;
-    if (beginBroadcastPanel("C-LMU | Top five", enabled, 2, ImVec2(25,255), ImVec2(365,240))) {
-        if (rows.empty()) {
-            layoutPlaceholder("OVERALL / TOP FIVE");
+    using namespace broadcast_overlay;
+    const auto all = liveData ? driverList_->getAll() : std::vector<DriverInfo>{};
+    const auto focused = camSystem_ ? driverList_->getById(camSystem_->getCurrentDriverId()) : std::optional<DriverInfo>{};
+    const auto mode = towerMode(config_->get().broadcastOverlays.towerMode);
+    const auto rotation = static_cast<std::size_t>(
+        std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count() / 12);
+    const auto groups = towerGroups(all, mode, focused ? focused->category : Category::UNKNOWN, rotation);
+    if (groups.empty() && !config_->get().broadcastOverlays.editLayout) return;
+    // Dynamic minimum height keeps all active class rows visible; retain the
+    // old native window title so existing OBS capture and position keys survive.
+    float height = 100;
+    for (const auto& group : groups)
+        height += ImGui::GetTextLineHeight() + 16 +
+            static_cast<float>(group.rows.size()) * (ImGui::GetTextLineHeight() + 9);
+    if (beginBroadcastPanel("C-LMU | Top five", enabled, 2, ImVec2(25,255),
+                            ImVec2(430,(std::max)(240.0f,height)))) {
+        if (groups.empty()) {
+            layoutPlaceholder("TIMING TOWER");
             endBroadcastPanel();
             return;
         }
-        ImGui::TextColored(accent, "OVERALL  /  TOP %d", static_cast<int>(rows.size()));
-        ImGui::Separator();
-        if (ImGui::BeginTable("##broadcastTop", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("P", ImGuiTableColumnFlags_WidthFixed, 29);
-            ImGui::TableSetupColumn("DRIVER", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("GAP", ImGuiTableColumnFlags_WidthFixed, 78);
-            for (const auto& d : rows) {
-                ImGui::TableNextRow(ImGuiTableRowFlags_None, 27);
-                ImGui::TableSetColumnIndex(0);
-                ImGui::Text("%02d", d.position);
-                ImGui::TableSetColumnIndex(1);
-                ImGui::TextColored(catColorVec(d.category), "%s", d.name.c_str());
-                ImGui::TableSetColumnIndex(2);
-                const auto gap = broadcast_overlay::leaderGap(d);
-                if (!gap.empty()) ImGui::TextUnformatted(gap.c_str());
+        BroadcastTheme::band("C-LMU   /   TIMING TOWER", BroadcastTheme::header);
+        for (const auto& group : groups) {
+            const bool overall = group.category == Category::UNKNOWN;
+            const auto* leader = overall ? nullptr : classLeader(all, group.category);
+            BroadcastTheme::band(overall ? "OVERALL" : Theme::categoryName(group.category),
+                                 BroadcastTheme::category(group.category));
+            ImGui::PushID(static_cast<int>(group.category));
+            ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(0.07f,0.11f,0.18f,1));
+            ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(0.10f,0.15f,0.23f,1));
+            if (ImGui::BeginTable("##tower", 4, ImGuiTableFlags_RowBg |
+                                  ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings)) {
+                ImGui::TableSetupColumn("P", ImGuiTableColumnFlags_WidthFixed, 26);
+                ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 42);
+                ImGui::TableSetupColumn("DRIVER", ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn("GAP", ImGuiTableColumnFlags_WidthFixed, 76);
+                for (const auto& d : group.rows) {
+                    ImGui::TableNextRow(ImGuiTableRowFlags_None, ImGui::GetTextLineHeight()+7);
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::Text("%02d", overall ? d.position : d.positionClass);
+                    ImGui::TableSetColumnIndex(1);
+                    if (!d.carNumber.empty())
+                        BroadcastTheme::band(d.carNumber.c_str(), BroadcastTheme::category(d.category), true);
+                    ImGui::TableSetColumnIndex(2);
+                    ImGui::TextUnformatted(d.name.c_str());
+                    if (ImGui::IsItemHovered() && !d.team.empty() && config_->get().broadcastOverlays.editLayout)
+                        ImGui::SetTooltip("%s", d.team.c_str());
+                    ImGui::TableSetColumnIndex(3);
+                    const auto gap = overall ? leaderGap(d) : classGap(d, leader);
+                    if (d.status == DriverStatus::DNF) ImGui::TextColored(BroadcastTheme::muted,"DNF");
+                    else if (d.status == DriverStatus::DSQ) ImGui::TextColored(BroadcastTheme::muted,"DSQ");
+                    else if (d.isPitting || d.status == DriverStatus::PIT) ImGui::TextColored(BroadcastTheme::yellow,"PIT");
+                    else if (!gap.empty()) ImGui::TextUnformatted(gap.c_str());
+                }
+                ImGui::EndTable();
             }
-            ImGui::EndTable();
+            ImGui::PopStyleColor(2);
+            ImGui::PopID();
         }
     }
     endBroadcastPanel();
 }
 
 void MainOverlay::renderBroadcastDriver(bool& enabled, bool autonomous, bool liveData) {
-    // Use the last successful camera selection, not just an intended target.
     const int id = camSystem_ ? camSystem_->getCurrentDriverId() : -1;
     const bool validTarget = liveData && id >= 0 &&
         (!autonomous || id == driverAutopilot_->getCurrentDriverId());
     const auto driver = validTarget ? driverList_->getById(id) : std::optional<DriverInfo>{};
     const bool available = driver && !driver->name.empty();
     if (!available && !config_->get().broadcastOverlays.editLayout) return;
-    if (beginBroadcastPanel("C-LMU | Focused driver", enabled, 4, ImVec2(410,65), ImVec2(365,180))) {
+    if (beginBroadcastPanel("C-LMU | Focused driver", enabled, 4, ImVec2(480,65), ImVec2(530,325))) {
         if (!available) {
             layoutPlaceholder("ON CAMERA");
             endBroadcastPanel();
             return;
         }
         const auto& d = *driver;
-        ImGui::TextColored(accent, "ON CAMERA");
+        BroadcastTheme::band("C-LMU   /   ON CAMERA", BroadcastTheme::header);
+        std::string identity = Theme::categoryName(d.category);
+        if (!d.carNumber.empty()) identity += "   #"+d.carNumber;
+        BroadcastTheme::band(identity.c_str(), BroadcastTheme::category(d.category));
+        ImGui::TextColored(BroadcastTheme::white,"%s",d.name.c_str());
+        if (!d.team.empty()) ImGui::TextColored(BroadcastTheme::muted,"%s",d.team.c_str());
+        if (!d.carName.empty() && d.carName != d.team)
+            ImGui::TextColored(BroadcastTheme::muted,"%s",d.carName.c_str());
+        const auto all = driverList_->getAll();
+        const auto gap = broadcast_overlay::classGap(d, broadcast_overlay::classLeader(all,d.category));
         ImGui::Separator();
-        if (!d.carNumber.empty()) {
-            ImGui::TextColored(catColorVec(d.category), "#%s", d.carNumber.c_str());
-            ImGui::SameLine();
+        if (ImGui::BeginTable("##driverMetrics", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings)) {
+            auto cell = [&](const char* label, const std::string& value) {
+                ImGui::TableNextColumn();
+                if (!value.empty()) BroadcastTheme::metric(label,value);
+            };
+            cell("OVERALL", d.position > 0 ? "P"+std::to_string(d.position) : "");
+            cell("CLASS", d.positionClass > 0 ? "P"+std::to_string(d.positionClass) : "");
+            cell("CLASS GAP", gap);
+            auto lap = [&](float t) { return std::isfinite(t) && t > 0 && t < 86400 ? formatTime(t) : std::string{}; };
+            cell("LAST LAP",lap(d.lastLapTime));
+            cell("BEST LAP",lap(d.bestLapTime));
+            cell("LAPS",d.lapsCompleted >= 0 ? std::to_string(d.lapsCompleted) : "");
+            const bool speed = (d.hasSpeed || d.speed > 0) && std::isfinite(d.speed) && d.speed >= 0 && d.speed <= 540;
+            cell("SPEED",speed ? std::to_string(static_cast<int>(d.speed+0.5f))+" km/h" : "");
+            cell("PIT STOPS",(d.hasPitStops || d.pitStops > 0) && d.pitStops >= 0 ? std::to_string(d.pitStops) : "");
+            cell("STATUS",d.status == DriverStatus::DNF ? "DNF" :
+                d.status == DriverStatus::DSQ ? "DSQ" :
+                (d.isPitting || d.status == DriverStatus::PIT) ? "PIT" : "");
+            ImGui::EndTable();
         }
-        ImGui::TextWrapped("%s", d.name.c_str());
-        if (d.position > 0) ImGui::Text("P%d", d.position);
-        if (d.category != Category::UNKNOWN) {
-            if (d.position > 0) ImGui::SameLine();
-            if (d.positionClass > 0)
-                ImGui::TextColored(catColorVec(d.category), "%s P%d", Theme::categoryName(d.category), d.positionClass);
-            else ImGui::TextColored(catColorVec(d.category), "%s", Theme::categoryName(d.category));
-        }
-        if (std::isfinite(d.lastLapTime) && d.lastLapTime > 0 && d.lastLapTime < 86400)
-            ImGui::Text("LAST LAP  %s", formatTime(d.lastLapTime).c_str());
-        if (std::isfinite(d.bestLapTime) && d.bestLapTime > 0 && d.bestLapTime < 86400)
-            ImGui::Text("BEST LAP  %s", formatTime(d.bestLapTime).c_str());
+        auto percent = [](const char* label, float value) {
+            if (!std::isfinite(value) || value < 0 || value > 100) return;
+            ImGui::TextColored(BroadcastTheme::muted,"%s  %.0f%%",label,value);
+            ImGui::PushStyleColor(ImGuiCol_PlotHistogram,BroadcastTheme::accent);
+            ImGui::ProgressBar(value/100.0f,ImVec2(-1,7),"");
+            ImGui::PopStyleColor();
+        };
+        if (d.virtualEnergyPercent) percent("VIRTUAL ENERGY",*d.virtualEnergyPercent);
+        else if (d.hasFuelPercent) percent("FUEL",d.fuelPercent);
     }
     endBroadcastPanel();
 }
-
 
 void MainOverlay::renderAirStatus(bool& enabled, broadcast_overlay::AirStatus status) {
     using broadcast_overlay::AirStatus;
@@ -1163,13 +1217,13 @@ void MainOverlay::renderAirStatus(bool& enabled, broadcast_overlay::AirStatus st
         ImVec4 background;
         switch (status) {
             case AirStatus::Live:
-                label = "DIRECTO"; background = ImVec4(0.73f,0.10f,0.16f,1); break;
+                label = "DIRECTO"; background = BroadcastTheme::live; break;
             case AirStatus::Replay:
-                label = "REPETICI\xC3\x93N"; background = ImVec4(0.12f,0.32f,0.66f,1); break;
+                label = "REPETICI\xC3\x93N"; background = BroadcastTheme::replay; break;
             case AirStatus::Transition:
-                label = "TRANSICI\xC3\x93N"; background = ImVec4(0.34f,0.37f,0.42f,1); break;
+                label = "TRANSICI\xC3\x93N"; background = BroadcastTheme::neutral; break;
             case AirStatus::Preview:
-                label = "VISTA PREVIA"; background = ImVec4(0.34f,0.37f,0.42f,1); break;
+                label = "VISTA PREVIA"; background = BroadcastTheme::neutral; break;
             case AirStatus::Hidden: break;
         }
         if (status != AirStatus::Hidden) {

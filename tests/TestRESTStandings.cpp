@@ -138,3 +138,46 @@ TEST_CASE("Air status distinguishes confirmed replay from uncertain transitions"
     CHECK(airStatus(true,ReplayState::COOLDOWN,false,false)==AirStatus::Hidden);
     CHECK(airStatus(true,ReplayState::COOLDOWN,true,false)==AirStatus::Live);
 }
+
+
+TEST_CASE("Timing tower shows five independent ranks per known category") {
+    using namespace broadcast_overlay;
+    std::vector<DriverInfo> all(12);
+    for (int i=0;i<12;++i) {
+        all[i].id=i+1;
+        all[i].position=12-i;
+        all[i].name="Driver";
+        all[i].category=i%2 ? Category::LMGT3 : Category::HYPERCAR;
+    }
+    auto groups=towerGroups(all,TowerMode::Classes,Category::UNKNOWN,0);
+    REQUIRE(groups.size()==2);
+    CHECK(groups[0].category==Category::HYPERCAR);
+    CHECK(groups[1].category==Category::LMGT3);
+    for (const auto& g : groups) {
+        REQUIRE(g.rows.size()==5);
+        CHECK(g.rows.front().positionClass==1);
+        CHECK(g.rows.back().positionClass==5);
+    }
+    CHECK(towerGroups(all,TowerMode::Overall,Category::UNKNOWN,0)[0].rows.size()==5);
+    CHECK(towerGroups(all,TowerMode::Rotate,Category::UNKNOWN,1)[0].category==Category::LMGT3);
+    CHECK(towerGroups(all,TowerMode::FocusedClass,Category::HYPERCAR,0)[0].category==Category::HYPERCAR);
+    CHECK(towerGroups(all,TowerMode::FocusedClass,Category::LMP2,0).empty());
+}
+TEST_CASE("Class gap never presents overall or ambiguous lapped seconds as class gap") {
+    using broadcast_overlay::classGap;
+    DriverInfo leader, follower;
+    leader.id=10; leader.position=4; leader.category=Category::LMGT3;
+    follower.id=11; follower.position=7; follower.category=Category::LMGT3;
+    leader.hasGapLeader=follower.hasGapLeader=true;
+    leader.gapLeader=10; follower.gapLeader=13.5f;
+    CHECK(classGap(leader,&leader)=="LEADER");
+    CHECK(classGap(follower,&leader).empty());
+    leader.lapsBehindLeader=0; follower.lapsBehindLeader=0;
+    CHECK(classGap(follower,&leader)=="+3.5s");
+    follower.lapsBehindLeader=2;
+    CHECK(classGap(follower,&leader)=="+2L");
+    leader.lapsBehindLeader=2;
+    CHECK(classGap(follower,&leader).empty());
+    follower.category=Category::LMP2;
+    CHECK(classGap(follower,&leader).empty());
+}

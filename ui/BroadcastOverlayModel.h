@@ -55,6 +55,85 @@ inline std::string leaderGap(const DriverInfo& d) {
     else std::snprintf(buf, sizeof(buf), "+%.1fs", gap->second);
     return buf;
 }
+// This presentation layer does not change the underlying classification.
+enum class TowerMode { Classes, Overall, Rotate, FocusedClass };
+inline TowerMode towerMode(int value) {
+    return value >= 0 && value <= 3 ? static_cast<TowerMode>(value) : TowerMode::Classes;
+}
+struct TowerGroup {
+    Category category = Category::UNKNOWN; // UNKNOWN means overall, not a fabricated class
+    std::vector<DriverInfo> rows;
+};
+inline std::vector<TowerGroup> classLeaders(const std::vector<DriverInfo>& all,
+                                           std::size_t limit = 5) {
+    auto ranked = all;
+    standings::assignClassPositions(ranked);
+    std::vector<TowerGroup> groups;
+    for (Category cat : {Category::HYPERCAR, Category::LMP2, Category::LMP3,
+                         Category::LMGT3, Category::LMGTE}) {
+        std::vector<DriverInfo> rows;
+        for (const auto& d : ranked)
+            if (d.category == cat && d.positionClass > 0) rows.push_back(d);
+        rows = leaders(std::move(rows), limit);
+        if (!rows.empty()) groups.push_back({cat, std::move(rows)});
+    }
+    return groups;
+}
+inline std::vector<TowerGroup> towerGroups(const std::vector<DriverInfo>& all,
+                                          TowerMode mode, Category focused, std::size_t rotation) {
+    auto overall = [&]() -> std::vector<TowerGroup> {
+        auto rows = leaders(all);
+        if (rows.empty()) return {};
+        return {{Category::UNKNOWN, std::move(rows)}};
+    };
+    if (mode == TowerMode::Overall) return overall();
+    auto groups = classLeaders(all);
+    if (groups.empty()) return overall();
+    if (mode == TowerMode::Rotate) return {groups[rotation % groups.size()]};
+    if (mode == TowerMode::FocusedClass) {
+        for (const auto& group : groups)
+            if (group.category == focused) return {group};
+        return {}; // never silently substitute a different class for a focused car
+    }
+    return groups;
+}
+inline std::optional<int> overallLapDeficit(const DriverInfo& d) {
+    if (d.position == 1) return 0;
+    if (d.lapsBehindLeader && *d.lapsBehindLeader >= 0) return d.lapsBehindLeader;
+    return std::nullopt;
+}
+inline std::optional<float> overallSeconds(const DriverInfo& d) {
+    if (d.position == 1) return 0.0f;
+    if (d.hasGapLeader && std::isfinite(d.gapLeader) && d.gapLeader >= 0) return d.gapLeader;
+    return std::nullopt;
+}
+inline const DriverInfo* classLeader(const std::vector<DriverInfo>& rows, Category cat) {
+    if (cat == Category::UNKNOWN) return nullptr;
+    const DriverInfo* result = nullptr;
+    for (const auto& d : rows)
+        if (d.category == cat && d.position > 0 && (!result || d.position < result->position))
+            result = &d;
+    return result;
+}
+inline std::string classGap(const DriverInfo& d, const DriverInfo* leader) {
+    if (!leader || d.category == Category::UNKNOWN || d.category != leader->category ||
+        d.position <= 0 || leader->position <= 0 || d.position < leader->position) return {};
+    if (d.id == leader->id && d.position == leader->position) return "LEADER";
+    const auto a = overallLapDeficit(d), b = overallLapDeficit(*leader);
+    if (!a || !b || *a < *b) return {};
+    char buf[32];
+    if (*a > *b) {
+        std::snprintf(buf, sizeof(buf), "+%dL", *a - *b);
+        return buf;
+    }
+    // Only subtract global gaps when both cars are on the overall leader's
+    // lap. Lapped cars can have seconds expressed on a different basis.
+    if (*a != 0) return {};
+    const auto x = overallSeconds(d), y = overallSeconds(*leader);
+    if (!x || !y || *x < *y) return {};
+    std::snprintf(buf, sizeof(buf), "+%.1fs", *x - *y);
+    return buf;
+}
 inline std::string remaining(float seconds) {
     if (!std::isfinite(seconds) || seconds <= 0 || seconds > 604800.0f) return {};
     const int total = static_cast<int>(seconds);

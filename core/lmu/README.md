@@ -84,3 +84,16 @@ manager; REPETICION follows confirmed replay activation; TRANSICION covers
 the uncertain entry/return phases. This reads the existing ReplayManager
 state only, without extra REST requests or changes to replay timing.
 Replays initiated outside C-LMU are not independently detected by this panel.
+
+
+The C-LMU broadcast graphics use an original endurance-TV-inspired dark navy
+palette with red Hypercar, blue LMP2, violet LMP3, green LMGT3 and amber GTE.
+Timing tower mode defaults to five per known class; optional overall, rotation
+(12 seconds per class) and focused-class modes share the existing window title.
+Class gaps are derived only from compatible explicit overall lap deficits and
+same-lead-lap time gaps; unavailable/ambiguous gaps are omitted. Unknown class
+rows are not assigned fictitious class rankings. On Camera adds team, vehicle,
+class/overall position, class gap, laps, speed, pit stops, status and energy
+(or fuel when no virtual-energy value exists). Optional missing data is omitted.
+The race status and air-status use the same visual palette; no additional REST
+requests, shared memory changes, or modifications to camera/replay logic.

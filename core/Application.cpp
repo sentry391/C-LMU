@@ -511,7 +511,13 @@ void Application::mainLoop() {
             if (ImGui::BeginMenu("Overlays")) {
                 auto& o = cfg.broadcastOverlays;
                 ImGui::MenuItem("Race status", nullptr, &o.session);
-                ImGui::MenuItem("Top five", nullptr, &o.standings);
+                ImGui::MenuItem("Timing tower", nullptr, &o.standings);
+                if (ImGui::BeginMenu("Timing tower mode")) {
+                    const char* modes[] = {"Top 5 per class", "Overall top 5", "Rotate classes (12 s)", "Focused class"};
+                    for (int i = 0; i < 4; ++i)
+                        if (ImGui::MenuItem(modes[i], nullptr, o.towerMode == i)) o.towerMode = i;
+                    ImGui::EndMenu();
+                }
                 ImGui::MenuItem("Focused driver", nullptr, &o.focusedDriver);
                 ImGui::MenuItem("Live / Replay", nullptr, &o.airStatus);
                 ImGui::Separator();

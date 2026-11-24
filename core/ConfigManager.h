@@ -39,6 +39,7 @@ struct AppConfig {
         bool standings = false;
         bool focusedDriver = false;
         bool airStatus = false;
+        int towerMode = 0; // classes, overall, rotate, focused class
         bool autonomousOnly = true;
         bool editLayout = false;
         bool alwaysOnTop = true;
