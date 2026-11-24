@@ -1,0 +1,52 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Configure CMake (vendored dependencies, without LMU SDK)
+        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build desktop application, tests and tools
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Run unit tests
+        shell: pwsh
+        run: |
+          $testExe = Join-Path $PWD "build/Release/LMUBroadcast_tests.exe"
+          if (-not (Test-Path $testExe)) {
+            throw "Test executable not found: $testExe"
+          }
+          & $testExe
+          if ($LASTEXITCODE -ne 0) {
+            throw "Unit tests failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Build LMU plugin DLL
+        run: msbuild LMUBroadcastPlugin.vcxproj /m /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: LMUBroadcast-Windows-Release
+          if-no-files-found: error
+          path: |
+            build/Release/LMUBroadcast.exe
+            build/Release/LMUBroadcast_tests.exe
+            build/Release/LMUStatus.exe
+            bin/Release/LMUBroadcastPlugin.dll
