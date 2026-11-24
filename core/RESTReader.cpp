@@ -111,21 +111,34 @@ std::string RESTReader::httpGetInternal(const std::string& path) {
     constexpr size_t MAX_RESPONSE_SIZE = 2048 * 1024;
     if (WinHttpSendRequest(hRequest, nullptr, 0, nullptr, 0, 0, 0)) {
         if (WinHttpReceiveResponse(hRequest, nullptr)) {
-            DWORD bytesAvailable = 0;
-            do {
-                bytesAvailable = 0;
-                if (!WinHttpQueryDataAvailable(hRequest, &bytesAvailable))
-                    break;
-                if (bytesAvailable == 0) break;
-                DWORD toRead = (std::min)(bytesAvailable, static_cast<DWORD>(MAX_RESPONSE_SIZE - result.size()));
-                if (toRead == 0) break;
-                std::vector<char> buf(toRead + 1);
-                DWORD bytesRead = 0;
-                if (WinHttpReadData(hRequest, buf.data(), toRead, &bytesRead)) {
-                    buf[bytesRead] = 0;
-                    result.append(buf.data());
-                }
-            } while (bytesAvailable > 0 && result.size() < MAX_RESPONSE_SIZE);
+            DWORD statusCode = 0;
+            DWORD statusSize = sizeof(statusCode);
+            if (WinHttpQueryHeaders(hRequest,
+                    WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                    nullptr, &statusCode, &statusSize, nullptr) &&
+                httpStatusOk(statusCode)) {
+                DWORD bytesAvailable = 0;
+                do {
+                    bytesAvailable = 0;
+                    if (!WinHttpQueryDataAvailable(hRequest, &bytesAvailable))
+                        break;
+                    if (bytesAvailable == 0) break;
+                    const size_t remaining = MAX_RESPONSE_SIZE - result.size();
+                    if (bytesAvailable > remaining) {
+                        result.clear(); // Reject oversized responses, never parse truncation.
+                        break;
+                    }
+                    DWORD toRead = bytesAvailable;
+                    std::vector<char> buf(static_cast<size_t>(toRead) + 1);
+                    DWORD bytesRead = 0;
+                    if (WinHttpReadData(hRequest, buf.data(), toRead, &bytesRead)) {
+                        result.append(buf.data(), bytesRead);
+                    } else {
+                        result.clear();
+                        break;
+                    }
+                } while (bytesAvailable > 0 && result.size() < MAX_RESPONSE_SIZE);
+            }
         }
     }
 
