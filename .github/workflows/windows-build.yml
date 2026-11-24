@@ -38,7 +38,7 @@ jobs:
           }
 
       - name: Build LMU plugin DLL
-        run: msbuild LMUBroadcastPlugin.vcxproj /m /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143
+        run: msbuild LMUBroadcastPlugin.vcxproj /m /p:Configuration=Release /p:Platform=x64
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -48,5 +48,4 @@ jobs:
           path: |
             build/Release/LMUBroadcast.exe
             build/Release/LMUBroadcast_tests.exe
-            build/Release/LMUStatus.exe
             bin/Release/LMUBroadcastPlugin.dll
