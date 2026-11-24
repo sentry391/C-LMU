@@ -2,6 +2,7 @@
 #include "GameDataReader.h"
 #include <memory>
 #include <string>
+#include <chrono>
 
 class RESTReader;
 #ifdef HAVE_LMU_SDK
@@ -28,6 +29,7 @@ public:
     void disconnect() override;
     bool isConnected() const override;
     std::string getSourceName() const override;
+    std::string getSharedMemoryStatus() const override;
 
     std::optional<GameState> poll() override;
     bool sendCameraCommand(int cameraId, int driverId) override;
@@ -53,4 +55,6 @@ private:
 #endif
     bool telemetryConnected_ = false;
     bool warnedNoMatch_ = false;
+    int lastMatchedDrivers_ = -1;
+    std::chrono::steady_clock::time_point nextShmAttempt_{};
 };

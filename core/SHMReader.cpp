@@ -101,6 +101,7 @@ bool SHMReader::connect() {
     // handles/views/lock from a previous connect first, otherwise the new
     // mapping silently replaces and leaks the old ones (M1).
     disconnect();
+    connectionError_.clear();
     // Open LMU_Data with write access first: consuming the SME_UPDATE_* event
     // flags (clearing them) requires a writable mapping. If write access is not
     // available we fall back to read-only degraded mode.
@@ -128,8 +129,8 @@ bool SHMReader::connect() {
     }
 #endif
     if (!hRaw) {
-        std::cerr << "[SHMReader] Could not open " << mapName_
-                  << " (error: " << GetLastError() << ")\n";
+        connectionError_ = "OpenFileMapping failed: " + std::to_string(GetLastError());
+        std::cerr << "[SHMReader] " << connectionError_ << "\n";
         return false;
     }
     hMapFile_ = hRaw;
@@ -137,7 +138,8 @@ bool SHMReader::connect() {
     void* view = MapViewOfFile(hRaw, FILE_MAP_READ | (writable ? FILE_MAP_WRITE : 0), 0, 0,
                                sizeof(SharedMemoryLayout));
     if (!view) {
-        std::cerr << "[SHMReader] MapViewOfFile failed\n";
+        connectionError_ = "MapViewOfFile failed: " + std::to_string(GetLastError());
+        std::cerr << "[SHMReader] " << connectionError_ << "\n";
         CloseHandle(hRaw);
         hMapFile_ = nullptr;
         return false;
@@ -151,13 +153,15 @@ bool SHMReader::connect() {
 #if defined(LMU_SHARED_MEMORY_HOLD_EVENT) && defined(LMU_SHARED_MEMORY_DATA_EVENT)
     auto waiter = SharedMemoryUpdateWaiter::MakeSharedMemoryUpdateWaiter();
     if (!waiter.has_value()) {
-        std::cerr << "[SHMReader] Current SDK update gate unavailable\n";
+        connectionError_ = "Hold/Data events unavailable";
+        std::cerr << "[SHMReader] " << connectionError_ << "\n";
         disconnect();
         return false;
     }
     auto lock = SharedMemoryLock::MakeSharedMemoryLock();
     if (!lock.has_value()) {
-        std::cerr << "[SHMReader] Current SDK lock unavailable\n";
+        connectionError_ = "Native lock unavailable";
+        std::cerr << "[SHMReader] " << connectionError_ << "\n";
         disconnect();
         return false;
     }
@@ -191,7 +195,8 @@ bool SHMReader::connect() {
     // and never a torn copy while the sim is mid-publish (M5).
     if (lock_) {
         if (!lock_->Lock(100)) {
-            std::cerr << "[SHMReader] seed snapshot lock timeout\n";
+            connectionError_ = "Initial snapshot lock timeout";
+            std::cerr << "[SHMReader] " << connectionError_ << "\n";
             disconnect();
             return false;
         }
@@ -203,11 +208,13 @@ bool SHMReader::connect() {
 
     auto& si = copied_->scoring.scoringInfo;
     if (si.mNumVehicles <= 0 || si.mNumVehicles > MAX_VEHICLES) {
-        std::cerr << "[SHMReader] Invalid mNumVehicles=" << static_cast<int>(si.mNumVehicles) << "\n";
+        connectionError_ = "Initial vehicle count: " + std::to_string(si.mNumVehicles);
+        std::cerr << "[SHMReader] " << connectionError_ << "\n";
         disconnect();
         return false;
     }
 
+    lastGameVersion_ = copied_->generic.gameVersion;
     connected_ = true;
     return true;
 }
@@ -221,10 +228,37 @@ void SHMReader::disconnect() {
     connected_ = false;
     syncEnabled_ = false;
     mapWritable_ = false;
+    receivedFrames_ = 0;
+    lastFrameAt_ = {};
+    lastTelemetryVehicles_ = 0;
+    lastGameVersion_ = 0;
 }
 
 bool SHMReader::isConnected() const { return connected_; }
 std::string SHMReader::getSourceName() const { return "SharedMemory(" + mapName_ + ")"; }
+
+std::string SHMReader::getSharedMemoryStatus() const {
+    if (!connected_) return connectionError_.empty() ? "Disconnected" : "Disconnected: " + connectionError_;
+    const std::string mode = syncEnabled_ ? "native sync" : "degraded";
+    if (receivedFrames_ == 0) return "Mapped; awaiting first frame (" + mode + ")";
+    const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - lastFrameAt_).count();
+    return std::string(age > 2000 ? "Stale" : "Receiving") + " (" + mode + "), frames=" +
+        std::to_string(receivedFrames_) + ", age_ms=" + std::to_string(age) +
+        ", telemetry_slots=" + std::to_string(lastTelemetryVehicles_) +
+        ", game_version=" + std::to_string(lastGameVersion_);
+}
+
+std::optional<GameState> SHMReader::processReceivedSnapshot(bool forceProcess) {
+    auto state = processSnapshot(*copied_, forceProcess);
+    if (state) {
+        ++receivedFrames_;
+        lastFrameAt_ = std::chrono::steady_clock::now();
+        lastTelemetryVehicles_ = copied_->telemetry.activeVehicles;
+        lastGameVersion_ = copied_->generic.gameVersion;
+    }
+    return state;
+}
 
 bool SHMReader::captureSnapshot() {
     if (!syncEnabled_ || !layout_ || !lock_) return false;
@@ -276,7 +310,7 @@ std::optional<GameState> SHMReader::poll() {
     if (syncEnabled_) {
         // Native path: atomic capture under the lock + event-flag newness gate.
         if (!captureSnapshot()) return std::nullopt; // no new publish
-        return processSnapshot(*copied_);
+        return processReceivedSnapshot();
     }
 
     // Degraded path (native lock/event unavailable) — H1: no lock exists to
@@ -305,7 +339,7 @@ std::optional<GameState> SHMReader::poll() {
     }
     if (!snapshotStable) return std::nullopt;
     if (copied_->scoring.scoringInfo.mCurrentET == prevET_) return std::nullopt;
-    return processSnapshot(*copied_, true);
+    return processReceivedSnapshot(true);
 }
 
 std::optional<GameState> SHMReader::processSnapshot(const SharedMemoryObjectOut& snap,

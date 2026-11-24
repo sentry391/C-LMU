@@ -10,6 +10,7 @@ public:
     virtual void disconnect() = 0;
     virtual bool isConnected() const = 0;
     virtual std::string getSourceName() const = 0;
+    virtual std::string getSharedMemoryStatus() const { return "Not available in this data source/build"; }
 
     virtual std::optional<GameState> poll() = 0;
     virtual bool sendCameraCommand(int cameraId, int driverId) = 0;

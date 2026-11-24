@@ -517,6 +517,7 @@ void Application::mainLoop() {
             if (ImGui::BeginMenu("Connection")) {
                 ImGui::Text("Source: %s", reader_->getSourceName().c_str());
                 ImGui::Text("Status: %s", reader_->isConnected() ? "Connected" : "Disconnected");
+                ImGui::TextWrapped("Shared Memory: %s", reader_->getSharedMemoryStatus().c_str());
                 std::string srcName = reader_->getSourceName();
                 if (srcName.find("REST") == std::string::npos) {
                     ImGui::TextColored(ImVec4(1, 0.8f, 0, 1), "Camera control: REST only");

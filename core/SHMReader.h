@@ -6,6 +6,8 @@
 #include <unordered_map>
 #include <utility>
 #include <functional>
+#include <chrono>
+#include <cstdint>
 
 struct SharedMemoryLayout;   // defined in SharedMemoryInterface.hpp (SDK)
 struct SharedMemoryObjectOut;
@@ -20,6 +22,7 @@ public:
     void disconnect() override;
     bool isConnected() const override;
     std::string getSourceName() const override;
+    std::string getSharedMemoryStatus() const override;
 
     std::optional<GameState> poll() override;
     bool sendCameraCommand(int cameraId, int driverId) override;
@@ -63,6 +66,12 @@ private:
     // processing reads only this copy, so scoring/telemetry/generic always come
     // from a single atomic capture and never from different publishes.
     std::unique_ptr<SharedMemoryObjectOut> copied_;
+    std::string connectionError_;
+    std::uint64_t receivedFrames_ = 0;
+    std::chrono::steady_clock::time_point lastFrameAt_{};
+    int lastTelemetryVehicles_ = 0;
+    long lastGameVersion_ = 0;
+    std::optional<GameState> processReceivedSnapshot(bool forceProcess = false);
 
     // Persistent per-driver crash state (survives the per-frame DriverInfo copies).
     std::unordered_map<int, double> lastImpactETByDriver_;

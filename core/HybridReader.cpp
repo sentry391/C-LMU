@@ -25,12 +25,15 @@ HybridReader::~HybridReader() {
 
 bool HybridReader::connect() {
     bool restOk = rest_ && rest_->connect();
+    warnedNoMatch_ = false;
+    lastMatchedDrivers_ = -1;
 
 #ifdef HAVE_LMU_SDK
     // SHM enrichment is optional: if the shared memory plugin is not running
     // we fall back to REST-only detection rather than failing the connection.
     if (shm_) {
         telemetryConnected_ = shm_->connect();
+        nextShmAttempt_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
         if (!telemetryConnected_) {
             std::cerr << "[HybridReader] Shared memory not available (plugin not "
                          "running?), continuing in REST-only mode\n";
@@ -49,6 +52,7 @@ void HybridReader::disconnect() {
 #endif
     if (rest_) rest_->disconnect();
     telemetryConnected_ = false;
+    lastMatchedDrivers_ = -1;
 }
 
 bool HybridReader::isConnected() const {
@@ -68,6 +72,18 @@ std::string HybridReader::getSourceName() const {
     return "HybridReader";
 }
 
+std::string HybridReader::getSharedMemoryStatus() const {
+#ifdef HAVE_LMU_SDK
+    if (shm_) {
+        auto status = shm_->getSharedMemoryStatus();
+        if (lastMatchedDrivers_ >= 0)
+            status += ", last_matched=" + std::to_string(lastMatchedDrivers_);
+        return status;
+    }
+#endif
+    return IGameDataReader::getSharedMemoryStatus();
+}
+
 std::optional<GameState> HybridReader::poll() {
     if (!rest_ || !rest_->isConnected()) return std::nullopt;
 
@@ -76,10 +92,16 @@ std::optional<GameState> HybridReader::poll() {
 
 #ifdef HAVE_LMU_SDK
     // Enrich standings-driven state with live telemetry when available.
+    // Retry initial SHM failures (e.g. LMU was still loading its session).
+    if (!telemetryConnected_ && shm_ && std::chrono::steady_clock::now() >= nextShmAttempt_) {
+        telemetryConnected_ = shm_->connect();
+        nextShmAttempt_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    }
     if (telemetryConnected_ && shm_) {
         auto tel = shm_->poll();
         if (tel) {
             int matched = mergeTelemetry(*state, *tel);
+            lastMatchedDrivers_ = matched;
             // One-shot diagnostic: if the SHM feed lines up with nothing at
             // all, surface it (id/name mismatch, wrong session, plugin read
             // before first publish) instead of silently producing an

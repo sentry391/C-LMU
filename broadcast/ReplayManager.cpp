@@ -124,6 +124,10 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
             // command_ms carries the maximum frame interval for this sample.
             recordDiagnostic("sample", state.gameTime > 0.0f ? "snapshot_time" : "no_positive_time",
                              state.gameTime, diagnosticMaxFrameMs_);
+            if (reader_) {
+                const auto shmStatus = reader_->getSharedMemoryStatus();
+                recordDiagnostic("shared_memory", shmStatus.c_str());
+            }
             diagnosticLastSample_ = now;
             diagnosticMaxFrameMs_ = 0.0;
         }
