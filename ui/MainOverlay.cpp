@@ -948,6 +948,20 @@ void MainOverlay::renderReplayWindow() {
 
     ImGui::Separator();
     ImGui::Text("State: %s", replayManager_->getStateName().c_str());
+    if (ImGui::CollapsingHeader("Replay Diagnostics")) {
+        if (replayManager_->diagnosticsActive()) {
+            if (ImGui::Button("Stop and save diagnostics")) replayManager_->stopDiagnostics();
+            if (replayManager_->diagnosticsActive()) {
+                if (ImGui::Button("Mark visual OK")) replayManager_->markDiagnostic(true);
+                ImGui::SameLine();
+                if (ImGui::Button("Mark visual problem")) replayManager_->markDiagnostic(false);
+            }
+        } else {
+            if (ImGui::Button("Start diagnostics")) replayManager_->startDiagnostics();
+        }
+        ImGui::TextWrapped("%s", replayManager_->diagnosticsStatus().c_str());
+        ImGui::TextWrapped("Local TSV only. No driver names or response bodies. Record before triggering replay.");
+    }
     {
         float remaining = (std::max)(replayManager_->getCooldownRemaining(), 0.0f);
         float total = (std::max)(replayManager_->getCooldownSeconds(), 0.01f);

@@ -176,3 +176,42 @@ TEST_CASE("Repeated camera failure ends startup instead of entering PLAYING") {
         replay.tick(0.6f, GameState{});
     CHECK(replay.getState() == ReplayState::RETURNING_TO_LIVE);
 }
+
+TEST_CASE("Replay diagnostics capture commands, state and visual markers locally") {
+    namespace fs = std::filesystem;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto directory = fs::temp_directory_path() / ("clmu_replay_diag_test_" + std::to_string(stamp));
+    REQUIRE(fs::create_directory(directory));
+    struct Cleanup {
+        fs::path directory;
+        ~Cleanup() { std::error_code ec; fs::remove_all(directory, ec); }
+    } cleanup{directory};
+    FakeReplayReader reader;
+    ReplayManager replay;
+    replay.setReader(&reader);
+    REQUIRE(replay.startDiagnostics(directory));
+    CHECK(replay.diagnosticsActive());
+    replay.triggerManualReplay(5, 7);
+    replay.tick(1.1f, GameState{});
+    replay.tick(0.2f, GameState{});
+    replay.tick(0.2f, GameState{});
+    replay.tick(0.2f, GameState{});
+    replay.markDiagnostic(true);
+    replay.stopDiagnostics();
+    CHECK_FALSE(replay.diagnosticsActive());
+    CHECK(replay.diagnosticsStatus().find("Saved: ") == 0);
+    size_t count = 0;
+    for (const auto& file : fs::directory_iterator(directory)) {
+        ++count;
+        std::ifstream in(file.path());
+        const std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK(contents.find("query_replay\tlive") != std::string::npos);
+        CHECK(contents.find("toggle_to_replay\tok") != std::string::npos);
+        CHECK(contents.find("seek\tok") != std::string::npos);
+        CHECK(contents.find("focus_driver\tok") != std::string::npos);
+        CHECK(contents.find("replay_camera\tok") != std::string::npos);
+        CHECK(contents.find("visual_observation\tok") != std::string::npos);
+        CHECK(contents.find("\tstop\t") != std::string::npos);
+    }
+    CHECK(count == 1);
+}

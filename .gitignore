@@ -20,3 +20,6 @@ compile_commands.json
 *.log
 incident_diag.txt
 imgui.ini
+
+# Opt-in local replay test captures
+replay_diag_*.tsv

@@ -5,14 +5,99 @@
 #include "CameraAutopilot.h"
 #include <iostream>
 #include <algorithm>
+#include <locale>
+#include <iomanip>
 
 ReplayManager::ReplayManager() = default;
-ReplayManager::~ReplayManager() = default;
+ReplayManager::~ReplayManager() { stopDiagnostics(); }
+
+bool ReplayManager::startDiagnostics(const std::filesystem::path& directory) {
+    if (diagnosticsActive()) return false;
+    try {
+        const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        auto path = std::filesystem::absolute(directory / ("replay_diag_" + std::to_string(stamp) + ".tsv"));
+        // Never overwrite a prior test capture.
+        for (int suffix = 1; std::filesystem::exists(path); ++suffix) {
+            path = std::filesystem::absolute(directory / ("replay_diag_" + std::to_string(stamp) +
+                "_" + std::to_string(suffix) + ".tsv"));
+        }
+        diagnosticPath_ = path.string();
+        diagnosticFile_.clear();
+        diagnosticFile_.open(path, std::ios::out | std::ios::trunc);
+        if (!diagnosticFile_) {
+            diagnosticStatus_ = "Cannot open diagnostic file";
+            return false;
+        }
+        diagnosticFile_.imbue(std::locale::classic());
+        diagnosticFile_ << "elapsed_ms\tevent\tresult\tvalue\tcommand_ms\tstate\tgame_time_s\tstate_timer_s\tdriver_id\tcamera_id\tevent_time_s\tqueue_size\n";
+        diagnosticFile_ << std::fixed << std::setprecision(3);
+        diagnosticStart_ = diagnosticLastSample_ = DiagnosticClock::now();
+        diagnosticMaxFrameMs_ = 0.0;
+        diagnosticRows_ = 0;
+        diagnosticStatus_ = "Recording: " + diagnosticPath_;
+        recordDiagnostic("start", "format_v1");
+        recordDiagnostic("config_delay_s", "", config_.delaySeconds);
+        recordDiagnostic("config_duration_s", "", config_.durationSeconds);
+        recordDiagnostic("config_offset_s", "", config_.offsetSeconds);
+        recordDiagnostic("config_cooldown_s", "", config_.cooldownSeconds);
+        recordDiagnostic("config_max_depth_s", "", config_.maxReplayDepth);
+        return diagnosticsActive();
+    } catch (const std::exception&) {
+        if (diagnosticFile_.is_open()) diagnosticFile_.close();
+        diagnosticStatus_ = "Cannot create diagnostic file";
+        return false;
+    }
+}
+
+void ReplayManager::stopDiagnostics() {
+    if (!diagnosticsActive()) return;
+    recordDiagnostic("stop");
+    if (!diagnosticsActive()) return; // write error or row limit
+    diagnosticFile_.close();
+    diagnosticStatus_ = diagnosticFile_.fail()
+        ? "Error saving: " + diagnosticPath_ : "Saved: " + diagnosticPath_;
+}
+
+void ReplayManager::markDiagnostic(bool visualOk) {
+    recordDiagnostic("visual_observation", visualOk ? "ok" : "problem");
+}
+
+void ReplayManager::recordDiagnostic(const char* event, const char* result, double value, double durationMs) {
+    if (!diagnosticsActive()) return;
+    const double elapsed = std::chrono::duration<double, std::milli>(
+        DiagnosticClock::now() - diagnosticStart_).count();
+    diagnosticFile_ << elapsed << '\t' << event << '\t' << result << '\t' << value << '\t'
+        << durationMs << '\t' << getStateName() << '\t' << currentGameTime_ << '\t'
+        << timer_ << '\t' << currentEvent_.driverId << '\t' << currentEvent_.cameraId << '\t'
+        << currentEvent_.gameTime << '\t' << queue_.size() << '\n';
+    diagnosticFile_.flush();
+    if (!diagnosticFile_) {
+        diagnosticFile_.close();
+        diagnosticStatus_ = "Diagnostic write failed: " + diagnosticPath_;
+    } else if (++diagnosticRows_ >= MAX_DIAGNOSTIC_ROWS) {
+        diagnosticFile_.close();
+        diagnosticStatus_ = diagnosticFile_.fail()
+            ? "Error saving: " + diagnosticPath_ : "Recording limit reached; saved: " + diagnosticPath_;
+    }
+}
+
+std::optional<bool> ReplayManager::queryReplayState() {
+    if (!reader_) return std::nullopt;
+    if (!diagnosticsActive()) return reader_->queryReplayActive();
+    const auto start = DiagnosticClock::now();
+    const auto result = reader_->queryReplayActive();
+    const double ms = std::chrono::duration<double, std::milli>(DiagnosticClock::now() - start).count();
+    recordDiagnostic("query_replay", result.has_value() ? (*result ? "replay" : "live") : "unknown", 0, ms);
+    return result;
+}
 
 void ReplayManager::setState(ReplayState newState) {
     if (state_ == newState) return;
     ReplayState oldState = state_;
+    const auto previousName = diagnosticsActive() ? getStateName() : std::string{};
     state_ = newState;
+    recordDiagnostic("transition", previousName.c_str());
     timer_ = 0.0f;
     startupCommandFailed_ = false;
     if (newState == ReplayState::PLAYING ||
@@ -30,6 +115,18 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
     // Track game time always (replay gameTime is still valid for seeking)
     if (state.gameTime > 0.0f) {
         currentGameTime_ = state.gameTime;
+    }
+    if (diagnosticsActive()) {
+        const auto now = DiagnosticClock::now();
+        diagnosticMaxFrameMs_ = (std::max)(diagnosticMaxFrameMs_, static_cast<double>(deltaTime) * 1000.0);
+        if (now - diagnosticLastSample_ >= std::chrono::seconds(1)) {
+            // value is the current tick's supplied game time (0 may mean no new snapshot);
+            // command_ms carries the maximum frame interval for this sample.
+            recordDiagnostic("sample", state.gameTime > 0.0f ? "snapshot_time" : "no_positive_time",
+                             state.gameTime, diagnosticMaxFrameMs_);
+            diagnosticLastSample_ = now;
+            diagnosticMaxFrameMs_ = 0.0;
+        }
     }
     if (!config_.enabled) {
         pendingManualEvent_.reset();
@@ -93,7 +190,7 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
                 float earliest = (std::max)(0.0f, currentGameTime_ - config_.maxReplayDepth);
                 targetTime = (std::max)(earliest, (std::min)(latest, targetTime));
 
-                if (reader_ && reader_->setReplayTime(targetTime)) {
+                if (reader_ && traceCommand("seek", targetTime, [&] { return reader_->setReplayTime(targetTime); })) {
                     setState(ReplayState::FOCUSING);
                 } else {
                     std::cerr << "[Replay] Failed to set replay time\n";
@@ -113,7 +210,8 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
                 // pitting / towed / DNF by now), so never abort based on live
                 // status. Just apply the focus when a specific driver was asked.
                 if (currentEvent_.driverId >= 0 &&
-                    (!reader_ || !reader_->focusDriver(currentEvent_.driverId))) {
+                    (!reader_ || !traceCommand("focus_driver", currentEvent_.driverId,
+                        [&] { return reader_->focusDriver(currentEvent_.driverId); }))) {
                     startupCommandFailed_ = true;
                     timer_ = 0.0f;
                     std::cerr << "[Replay] Driver focus failed; retrying\n";
@@ -149,7 +247,8 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
             if (focusRefreshTimer_ >= FOCUS_REFRESH_INTERVAL) {
                 focusRefreshTimer_ = 0.0f;
                 if (currentEvent_.driverId >= 0 && reader_) {
-                    reader_->focusDriver(currentEvent_.driverId);
+                    traceCommand("refresh_driver", currentEvent_.driverId,
+                        [&] { return reader_->focusDriver(currentEvent_.driverId); });
                 }
             }
 
@@ -166,7 +265,7 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
             replayVerifyTimer_ += deltaTime;
             if (replayVerifyTimer_ >= REPLAY_VERIFY_INTERVAL) {
                 replayVerifyTimer_ = 0.0f;
-                const auto active = reader_ ? reader_->queryReplayActive() : std::nullopt;
+                const auto active = queryReplayState();
                 if (active.has_value() && !*active) {
                     std::cerr << "[Replay] Game exited replay mode unexpectedly\n";
                     returnToLive();
@@ -186,7 +285,7 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
                 ? 2.0f : RETURN_TO_LIVE_DELAY;
             if (timer_ >= retryDelay) {
                 timer_ = 0.0f;
-                const auto active = reader_ ? reader_->queryReplayActive() : std::nullopt;
+                const auto active = queryReplayState();
                 if (active.has_value() && !*active) {
                     // Restore control only after the game confirms live mode.
                     returnToLiveRetryCount_ = 0;
@@ -203,7 +302,7 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
                     // A toggle is not idempotent: only send it when replay
                     // is confirmed active. Re-check on the next tick.
                     if (active.has_value() && *active) {
-                        reader_->toggleReplayMode();
+                        traceCommand("toggle_to_live", 0, [&] { return reader_->toggleReplayMode(); });
                     }
                     if (returnToLiveRetryCount_ < MAX_RETURN_RETRIES) {
                         ++returnToLiveRetryCount_;
@@ -222,7 +321,9 @@ bool ReplayManager::applyReplayCamera() {
     if (currentEvent_.driverId < 0) return true; // No particular driver requested.
     if (!reader_) return false;
     if (!camSystem_) {
-        return reader_->sendCameraCommand(currentEvent_.cameraId, currentEvent_.driverId);
+        return traceCommand("replay_camera", currentEvent_.cameraId, [&] {
+            return reader_->sendCameraCommand(currentEvent_.cameraId, currentEvent_.driverId);
+        });
     }
     CameraDef cam;
     cam.id = currentEvent_.cameraId;
@@ -230,7 +331,9 @@ bool ReplayManager::applyReplayCamera() {
     cam.type = CameraType::TV1;
     cam.targetDriverId = currentEvent_.driverId;
     // The simulator can change focus independently while entering/playing replay.
-    return camSystem_->applyCamera(cam, currentEvent_.driverId, true);
+    return traceCommand("replay_camera", currentEvent_.cameraId, [&] {
+        return camSystem_->applyCamera(cam, currentEvent_.driverId, true);
+    });
 }
 
 void ReplayManager::tryToggleReplay() {
@@ -241,7 +344,7 @@ void ReplayManager::tryToggleReplay() {
     }
 
     // Verify the game is not already in replay mode
-    const auto active = reader_->queryReplayActive();
+    const auto active = queryReplayState();
     if (active.has_value() && *active) {
         // Already in replay — proceed directly to seeking
         replayRetryCount_ = 0;
@@ -249,9 +352,9 @@ void ReplayManager::tryToggleReplay() {
         return;
     }
 
-    if (active.has_value() && !*active && reader_->toggleReplayMode()) {
+    if (active.has_value() && !*active && traceCommand("toggle_to_replay", 0, [&] { return reader_->toggleReplayMode(); })) {
         // Confirm the game actually entered replay mode
-        const auto confirmed = reader_->queryReplayActive();
+        const auto confirmed = queryReplayState();
         if (confirmed.has_value() && *confirmed) {
             replayRetryCount_ = 0;
             setState(ReplayState::SEEKING);
@@ -327,6 +430,7 @@ void ReplayManager::repeatLastManualReplay() {
 }
 
 void ReplayManager::abortReplay() {
+    recordDiagnostic("abort_requested");
     pendingManualEvent_.reset();
     if (!isReplayActive() || state_ == ReplayState::RETURNING_TO_LIVE) return;
     returnToLiveRetryCount_ = 0;
@@ -361,6 +465,9 @@ void ReplayManager::beginReplay(const ReplayIncidentEvent& event) {
         return;
     }
     currentEvent_ = event;
+    recordDiagnostic("begin_replay", event.applyLeadIn ? "incident" : "manual");
+    recordDiagnostic("requested_duration_s", "", config_.durationSeconds);
+    recordDiagnostic("requested_offset_s", "", config_.offsetSeconds);
     replayRetryCount_ = 0;
     returnToLiveRetryCount_ = 0;
     startupTimer_ = 0.0f;
@@ -389,6 +496,7 @@ void ReplayManager::restoreAutopilots() {
 }
 
 void ReplayManager::abortStartup() {
+    recordDiagnostic("startup_timeout");
     std::cerr << "[Replay] Replay startup timed out, aborting to live\n";
     startupTimer_ = 0.0f;
     replayRetryCount_ = 0;

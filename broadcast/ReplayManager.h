@@ -4,6 +4,9 @@
 #include <deque>
 #include <functional>
 #include <optional>
+#include <chrono>
+#include <fstream>
+#include <filesystem>
 
 class IGameDataReader;
 class CameraSystem;
@@ -62,6 +65,13 @@ public:
     void setStateCallback(ReplayStateCallback cb) { stateCallback_ = cb; }
 
     std::string getStateName() const;
+
+    // Opt-in local diagnostics; called from the existing UI/replay thread.
+    bool startDiagnostics(const std::filesystem::path& directory = ".");
+    void stopDiagnostics();
+    bool diagnosticsActive() const { return diagnosticFile_.is_open(); }
+    const std::string& diagnosticsStatus() const { return diagnosticStatus_; }
+    void markDiagnostic(bool visualOk);
 
 private:
     IGameDataReader* reader_ = nullptr;
@@ -122,4 +132,26 @@ private:
     bool applyReplayCamera();
     void restoreAutopilots();
     void abortStartup();
+
+    using DiagnosticClock = std::chrono::steady_clock;
+    std::ofstream diagnosticFile_;
+    std::string diagnosticStatus_ = "Not recording";
+    std::string diagnosticPath_;
+    DiagnosticClock::time_point diagnosticStart_{};
+    DiagnosticClock::time_point diagnosticLastSample_{};
+    double diagnosticMaxFrameMs_ = 0.0;
+    size_t diagnosticRows_ = 0;
+    static constexpr size_t MAX_DIAGNOSTIC_ROWS = 20000;
+    void recordDiagnostic(const char* event, const char* result = "", double value = 0.0,
+                          double durationMs = 0.0);
+    std::optional<bool> queryReplayState();
+    template<typename Command>
+    bool traceCommand(const char* name, double value, Command&& command) {
+        if (!diagnosticsActive()) return command();
+        const auto start = DiagnosticClock::now();
+        const bool ok = command();
+        const double ms = std::chrono::duration<double, std::milli>(DiagnosticClock::now() - start).count();
+        recordDiagnostic(name, ok ? "ok" : "failed", value, ms);
+        return ok;
+    }
 };
