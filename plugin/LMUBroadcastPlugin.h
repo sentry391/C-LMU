@@ -86,4 +86,5 @@ private:
     long version_;
     bool active_;
     int currentTargetDriver_;
+    double lastImpactET_[PLUGIN_DAMAGE_ENTRIES] = {};
 };
