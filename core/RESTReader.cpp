@@ -138,6 +138,17 @@ std::string RESTReader::httpGetInternal(const std::string& path) {
                         break;
                     }
                 } while (bytesAvailable > 0 && result.size() < MAX_RESPONSE_SIZE);
+
+                // The loop may stop exactly at the cap; check whether more
+                // response data remains so an exactly-full prefix is not
+                // mistaken for a complete JSON document.
+                if (result.size() == MAX_RESPONSE_SIZE) {
+                    DWORD extraAvailable = 0;
+                    if (!WinHttpQueryDataAvailable(hRequest, &extraAvailable) ||
+                        extraAvailable > 0) {
+                        result.clear();
+                    }
+                }
             }
         }
     }
