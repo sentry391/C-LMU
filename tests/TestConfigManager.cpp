@@ -1,0 +1,68 @@
+#include <doctest/doctest.h>
+#include "core/ConfigManager.h"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace {
+
+std::filesystem::path makeConfigTestPath() {
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    return std::filesystem::temp_directory_path() /
+        ("LMUBroadcast_ConfigManager_" + std::to_string(stamp) + ".json");
+}
+
+} // namespace
+
+TEST_CASE("ConfigManager atomically saves and reloads configuration") {
+    const auto path = makeConfigTestPath();
+
+    ConfigManager source(path.string());
+    source.get().dataSource = "shm";
+    source.get().udp.port = 5607;
+
+    CHECK(source.save());
+    CHECK_FALSE(source.saveIfDirty());
+
+    ConfigManager loaded(path.string());
+    REQUIRE(loaded.load());
+    CHECK(loaded.get().dataSource == "shm");
+    CHECK(loaded.get().udp.port == 5607);
+
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("ConfigManager leaves current settings unchanged after malformed configuration") {
+    const auto path = makeConfigTestPath();
+    {
+        std::ofstream file(path);
+        REQUIRE(file.is_open());
+        file << R"({"data_source":"shm","driver_autopilot":{"enabled":"not-a-boolean"}})";
+    }
+
+    ConfigManager config(path.string());
+    CHECK_FALSE(config.load());
+    CHECK(config.get().dataSource == "rest");
+    CHECK(config.get().driverAutopilotEnabled);
+
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("ConfigManager does not mark a failed save as clean") {
+    const auto path = makeConfigTestPath();
+    const auto missingParent = path.parent_path() / (path.stem().string() + "_missing");
+    const auto blockedPath = missingParent / path.filename();
+
+    ConfigManager config(blockedPath.string());
+    config.get().dataSource = "shm";
+
+    CHECK_FALSE(config.saveIfDirty());
+
+    std::filesystem::create_directories(missingParent);
+    CHECK(config.saveIfDirty());
+    CHECK(std::filesystem::exists(blockedPath));
+
+    std::filesystem::remove_all(missingParent);
+}
