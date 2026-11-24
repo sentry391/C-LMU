@@ -1,6 +1,40 @@
 #include "ConfigManager.h"
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+namespace {
+
+bool writeFileAtomically(const std::string& path, const std::string& contents) {
+    const std::string tempPath = path + ".tmp";
+    {
+        std::ofstream file(tempPath, std::ios::binary | std::ios::trunc);
+        if (!file.is_open()) return false;
+        file.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+        file.flush();
+        if (!file.good()) {
+            file.close();
+            DeleteFileA(tempPath.c_str());
+            return false;
+        }
+        file.close();
+        if (file.fail()) {
+            DeleteFileA(tempPath.c_str());
+            return false;
+        }
+    }
+
+    if (!MoveFileExA(tempPath.c_str(), path.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileA(tempPath.c_str());
+        return false;
+    }
+    return true;
+}
+
+} // namespace
 
 ConfigManager::ConfigManager(const std::string& path) : path_(path) {}
 
@@ -10,11 +44,17 @@ bool ConfigManager::load() {
         std::cerr << "[Config] Could not find " << path_ << ", using defaults\n";
         return false;
     }
+    const AppConfig previous = config_;
     try {
         nlohmann::json j;
         f >> j;
+        if (!f.good() && !f.eof())
+            throw std::runtime_error("I/O error while reading configuration");
+        if (!j.is_object())
+            throw std::runtime_error("configuration root must be a JSON object");
         fromJson(j);
     } catch (const std::exception& e) {
+        config_ = previous;
         std::cerr << "[Config] Error reading config: " << e.what() << "\n";
         return false;
     }
@@ -23,19 +63,22 @@ bool ConfigManager::load() {
 }
 
 bool ConfigManager::save() {
-    std::ofstream f(path_);
-    if (!f.is_open()) return false;
-    f << toJson().dump(4);
-    markSaved();
+    const std::string dump = toJson().dump(4);
+    if (!writeFileAtomically(path_, dump)) {
+        std::cerr << "[Config] Could not safely write " << path_ << "\n";
+        return false;
+    }
+    lastSavedDump_ = dump;
     return true;
 }
 
 bool ConfigManager::saveIfDirty() {
     std::string dump = toJson().dump(4);
     if (dump == lastSavedDump_) return false;
-    std::ofstream f(path_);
-    if (!f.is_open()) return false;
-    f << dump;
+    if (!writeFileAtomically(path_, dump)) {
+        std::cerr << "[Config] Could not safely write " << path_ << "\n";
+        return false;
+    }
     lastSavedDump_ = std::move(dump);
     return true;
 }
@@ -126,6 +169,7 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
     if (j.contains("data_source")) config_.dataSource = j["data_source"];
     if (j.contains("driver_autopilot")) {
         const auto& da = j["driver_autopilot"];
+        if (!da.is_object()) throw std::runtime_error("\"driver_autopilot\" must be an object");
         if (da.contains("enabled")) config_.driverAutopilotEnabled = da["enabled"];
         if (da.contains("switch_interval")) config_.driverAutopilotInterval = da["switch_interval"];
         if (da.contains("accident_focus_enabled")) config_.accidentFocusEnabled = da["accident_focus_enabled"];
@@ -134,22 +178,26 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
     }
     if (j.contains("camera_autopilot")) {
         const auto& ca = j["camera_autopilot"];
+        if (!ca.is_object()) throw std::runtime_error("\"camera_autopilot\" must be an object");
         if (ca.contains("enabled")) config_.cameraAutopilotEnabled = ca["enabled"];
         if (ca.contains("switch_interval")) config_.cameraAutopilotInterval = ca["switch_interval"];
         if (ca.contains("min_switch_cooldown")) config_.cameraMinSwitchCooldown = ca["min_switch_cooldown"];
     }
     if (j.contains("favorite_drivers")) {
+        if (!j["favorite_drivers"].is_array()) throw std::runtime_error("\"favorite_drivers\" must be an array");
         config_.favoriteDrivers.clear();
         for (const auto& id : j["favorite_drivers"])
             config_.favoriteDrivers.insert(id.get<int>());
     }
     if (j.contains("enabled_classes")) {
+        if (!j["enabled_classes"].is_array()) throw std::runtime_error("\"enabled_classes\" must be an array");
         config_.enabledClasses.clear();
         for (const auto& c : j["enabled_classes"])
             config_.enabledClasses.insert(static_cast<Category>(c.get<int>()));
     }
     if (j.contains("custom_weights")) {
         const auto& cw = j["custom_weights"];
+        if (!cw.is_object()) throw std::runtime_error("\"custom_weights\" must be an object");
         auto get = [&](const char* key, float def) { return cw.contains(key) ? cw[key].get<float>() : def; };
         config_.customWeights.proximity = get("proximity", 1.0f);
         config_.customWeights.position = get("position", 1.0f);
@@ -183,6 +231,7 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
 
     if (j.contains("replay")) {
         const auto& r = j["replay"];
+        if (!r.is_object()) throw std::runtime_error("\"replay\" must be an object");
         if (r.contains("enabled")) config_.replay.enabled = r["enabled"];
         if (r.contains("auto_replay_enabled")) config_.replay.autoReplayEnabled = r["auto_replay_enabled"];
 
@@ -218,6 +267,7 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
 
     if (j.contains("ui")) {
         const auto& u = j["ui"];
+        if (!u.is_object()) throw std::runtime_error("\"ui\" must be an object");
         if (u.contains("show_drivers")) config_.ui.showDrivers = u["show_drivers"];
         if (u.contains("show_incidents")) config_.ui.showIncidents = u["show_incidents"];
         if (u.contains("show_camera")) config_.ui.showCamera = u["show_camera"];
