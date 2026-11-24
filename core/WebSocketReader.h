@@ -30,6 +30,7 @@ private:
     std::string host_;
     int port_ = 6398;
     std::string path_ = "/";
+    bool secure_ = false;
 
     HINTERNET hSession_ = nullptr;
     HINTERNET hWebSocket_ = nullptr;
