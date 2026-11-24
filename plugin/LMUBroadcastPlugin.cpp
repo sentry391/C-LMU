@@ -158,11 +158,6 @@ void LMUBroadcastPlugin::processCommands()
         control_->setCamera = false;
     }
 
-    // Process message command
-    if (control_->displayMessage) {
-        control_->displayMessage = false;
-    }
-
     ctlStoreLong(&control_->lastCommandProcessed, cmd);
 }
 
@@ -214,8 +209,10 @@ void LMUBroadcastPlugin::StartSession()
     if (damageData_) {
         size_t sz = sizeof(PluginDamageEntry) * PLUGIN_DAMAGE_ENTRIES;
         memset(damageData_, 0, sz);
-        for (int i = 0; i < PLUGIN_DAMAGE_ENTRIES; ++i)
+        for (int i = 0; i < PLUGIN_DAMAGE_ENTRIES; ++i) {
             damageData_[i].mID = -1;
+            lastImpactET_[i] = 0.0;
+        }
     }
 }
 
@@ -283,14 +280,21 @@ void LMUBroadcastPlugin::UpdateTelemetry(const TelemInfoV01& info)
     if (entry.mID != info.mID) {
         entry.mMaxImpactMagnitude = 0.0f;
         entry.mAccumulatedImpactMagnitude = 0.0f;
+        lastImpactET_[idx] = 0.0;
     }
     entry.mID = info.mID;
 
-    // Track max and accumulated impact magnitude
-    if (info.mLastImpactMagnitude > entry.mMaxImpactMagnitude)
-        entry.mMaxImpactMagnitude = info.mLastImpactMagnitude;
-
-    entry.mAccumulatedImpactMagnitude += info.mLastImpactMagnitude;
+    // The SDK keeps the last impact latched across telemetry frames. Count it
+    // once per distinct impact timestamp, not once per frame.
+    constexpr double IMPACT_ET_HYSTERESIS_SECONDS = 0.25;
+    const bool newImpact = info.mLastImpactMagnitude > 0.03 &&
+        info.mLastImpactET > lastImpactET_[idx] + IMPACT_ET_HYSTERESIS_SECONDS;
+    if (newImpact) {
+        lastImpactET_[idx] = info.mLastImpactET;
+        if (info.mLastImpactMagnitude > entry.mMaxImpactMagnitude)
+            entry.mMaxImpactMagnitude = info.mLastImpactMagnitude;
+        entry.mAccumulatedImpactMagnitude += info.mLastImpactMagnitude;
+    }
 
     // Copy dent severity and detached state
     memcpy(entry.mDentSeverity, info.mDentSeverity, sizeof(info.mDentSeverity));
@@ -320,9 +324,10 @@ bool LMUBroadcastPlugin::WantsToDisplayMessage(MessageInfoV01& msgInfo)
 {
     if (!control_ || !control_->displayMessage) return false;
 
-    strcpy_s(msgInfo.mText, sizeof(msgInfo.mText), control_->message);
+    strncpy_s(msgInfo.mText, sizeof(msgInfo.mText), control_->message, _TRUNCATE);
     msgInfo.mDestination = 0; // message center
     msgInfo.mTranslate = 0;
+    control_->displayMessage = false;
 
     return true;
 }
