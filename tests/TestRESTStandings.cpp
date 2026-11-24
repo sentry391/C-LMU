@@ -225,3 +225,22 @@ TEST_CASE("Fastest lap graphic seeds records and announces only observed new cla
     CHECK_FALSE(tracker.update(s).has_value());
     tracker.reset(); CHECK_FALSE(tracker.update(s).has_value());
 }
+
+
+TEST_CASE("Broadcast tower height accounts for extra classes and actual font and table padding") {
+    using broadcast_overlay::towerMinimumHeight;
+    auto one=towerMinimumHeight(1,5,16,4,2,12,0);
+    auto three=towerMinimumHeight(3,15,16,4,2,12,0);
+    CHECK(three-one>=10*28);
+    CHECK(towerMinimumHeight(3,15,20,4,2,12,0)>three);
+    CHECK(towerMinimumHeight(3,15,16,4,2,12,20)==doctest::Approx(three+20));
+}
+TEST_CASE("Broadcast session boundary invalidates pending graphics") {
+    using broadcast_overlay::sessionChanged;
+    GameState s; s.trackName="Spa";s.session="Race";s.gameTime=120;
+    CHECK_FALSE(sessionChanged("Spa","Race",119,s));
+    CHECK(sessionChanged("Spa","Race",300,s));
+    CHECK(sessionChanged("Le Mans","Race",119,s));
+    CHECK(sessionChanged("Spa","Practice",119,s));
+    s.gameTime=-1;CHECK(sessionChanged("Spa","Race",0,s));
+}

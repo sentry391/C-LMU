@@ -134,6 +134,23 @@ inline std::string classGap(const DriverInfo& d, const DriverInfo* leader) {
     std::snprintf(buf, sizeof(buf), "+%.1fs", *x - *y);
     return buf;
 }
+// Estimate the minimum tower height from actual row, title and table
+// padding instead of assuming a fixed number of pixels per car.
+inline float towerMinimumHeight(std::size_t groups, std::size_t rows, float line,
+                                float itemSpacing, float cellPadding,
+                                float windowPadding, float titleHeight) {
+    const float bandHeight = line + 8.0f;
+    const float rowHeight = bandHeight + 2.0f*cellPadding;
+    return 2.0f*windowPadding + titleHeight + bandHeight + itemSpacing +
+        static_cast<float>(groups)*(bandHeight+2.0f*itemSpacing+4.0f) +
+        static_cast<float>(rows)*rowHeight + 12.0f;
+}
+inline bool sessionChanged(const std::string& oldTrack, const std::string& oldSession,
+                           float oldTime, const GameState& state) {
+    return oldTrack != state.trackName || oldSession != state.session ||
+        !std::isfinite(state.gameTime) || state.gameTime < 0 ||
+        state.gameTime + 1.0f < oldTime;
+}
 inline std::string remaining(float seconds) {
     if (!std::isfinite(seconds) || seconds <= 0 || seconds > 604800.0f) return {};
     const int total = static_cast<int>(seconds);

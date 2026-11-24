@@ -39,7 +39,7 @@ public:
                 float deltaTime,
                 const GameState* gameState = nullptr);
 
-    void resetBroadcastData() { broadcastSnapshotAt_ = {}; fastestTracker_.reset(); fastestGraphic_.reset(); }
+    void resetBroadcastData() { broadcastSnapshotAt_ = {}; fastestTracker_.reset(); fastestGraphic_.reset(); broadcastTrack_.clear(); broadcastSession_.clear(); broadcastGameTime_ = 0; }
     void resetBroadcastLayout() { broadcastResetMask_ = 0x7F; }
     void setOnTriggerReplay(std::function<void(int, float, const std::string&)> fn) { onTriggerReplay_ = fn; }
     void setOnFocusDriver(std::function<void(int)> fn) { onFocusDriver_ = fn; }
@@ -95,6 +95,8 @@ private:
     std::string lastSession_;
 
     std::chrono::steady_clock::time_point broadcastSnapshotAt_{};
+    std::string broadcastTrack_, broadcastSession_;
+    float broadcastGameTime_ = 0;
     void renderBroadcastOverlays(int targetDriverId, const GameState* gameState);
     unsigned broadcastResetMask_ = 0;
     bool beginBroadcastPanel(const char* title, bool& enabled, unsigned bit, ImVec2 offset, ImVec2 size);

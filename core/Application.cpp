@@ -556,10 +556,12 @@ void Application::mainLoop() {
             ImGui::EndMainMenuBar();
         }
 
+        // A snapshot polled before replay returned to live may still belong
+        // to the replay timeline. Never present it as a fresh live graphic.
         mainOverlay_.render(showDrivers_, showIncidents_, showCamera_, showAutopilot_,
                            showReplay_,
                            highlightedDriverId_, targetDriverId_, deltaTime,
-                           state.has_value() ? &state.value() : nullptr);
+                           state.has_value() && !replayActive && !replayOwnsControl ? &state.value() : nullptr);
 
         manifestWindow_.render(showManifest_);
 

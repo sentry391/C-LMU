@@ -39,6 +39,21 @@ inline void band(const char* label, ImVec4 color, bool centered = false) {
     dl->PopClipRect();
     ImGui::Dummy(ImVec2(w,h));
 }
+// Draw clipped single-line text without breaking UTF-8 sequences or allowing
+// a long driver/team name to enlarge the table column.
+inline void singleLine(const std::string& value, ImVec4 color = white) {
+    const auto pos=ImGui::GetCursorScreenPos();
+    const float w=(std::max)(1.0f,ImGui::GetContentRegionAvail().x);
+    const float h=ImGui::GetTextLineHeight();
+    auto* dl=ImGui::GetWindowDrawList();
+    const bool clipped=ImGui::CalcTextSize(value.c_str()).x>w;
+    const float dots=clipped?ImGui::CalcTextSize("...").x:0.0f;
+    dl->PushClipRect(pos,ImVec2(pos.x+(std::max)(0.0f,w-dots),pos.y+h),true);
+    dl->AddText(pos,ImGui::GetColorU32(color),value.c_str());
+    dl->PopClipRect();
+    if (clipped && w>=dots) dl->AddText(ImVec2(pos.x+w-dots,pos.y),ImGui::GetColorU32(color),"...");
+    ImGui::Dummy(ImVec2(w,h));
+}
 inline void metric(const char* label, const std::string& value) {
     ImGui::TextColored(muted,"%s",label);
     ImGui::TextColored(white,"%s",value.c_str());

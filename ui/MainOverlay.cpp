@@ -1009,7 +1009,7 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + offset.x, vp->WorkPos.y + offset.y), cond);
     ImGui::SetNextWindowSize(size, cond);
     broadcastResetMask_ &= ~bit;
-    ImGui::SetNextWindowSizeConstraints(size, ImVec2(1800,1400));
+    ImGui::SetNextWindowSizeConstraints(size, ImVec2((std::max)(1800.0f,size.x),(std::max)(1400.0f,size.y)));
     ImGuiWindowClass wc;
     wc.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge |
         ImGuiViewportFlags_NoFocusOnAppearing;
@@ -1040,7 +1040,17 @@ void MainOverlay::renderBroadcastOverlays(int targetDriverId, const GameState* g
     const auto now = std::chrono::steady_clock::now();
     // Do not carry a cached replay snapshot into the live graphics.
     if (replay) resetBroadcastData();
-    else if (gameState) broadcastSnapshotAt_ = now;
+    else if (gameState) {
+        if (broadcast_overlay::sessionChanged(broadcastTrack_,broadcastSession_,broadcastGameTime_,*gameState)) {
+            resetBroadcastData();
+        }
+        if (std::isfinite(gameState->gameTime) && gameState->gameTime >= 0 && !gameState->drivers.empty()) {
+            broadcastSnapshotAt_ = now;
+            broadcastTrack_ = gameState->trackName;
+            broadcastSession_ = gameState->session;
+            broadcastGameTime_ = gameState->gameTime;
+        } else resetBroadcastData();
+    }
     const bool fresh = broadcastSnapshotAt_ != std::chrono::steady_clock::time_point{} &&
         now - broadcastSnapshotAt_ <= std::chrono::seconds(2);
     const bool autonomous = config_->get().driverAutopilotEnabled &&
@@ -1061,7 +1071,7 @@ void MainOverlay::renderBroadcastOverlays(int targetDriverId, const GameState* g
     // Event graphics are passive consumers of live snapshots only.
     // Never trigger cameras/replays or accumulate fastest laps during replay.
     if (!fresh) { fastestTracker_.reset(); fastestGraphic_.reset(); }
-    if (!replay && gameState && o.fastestGraphic) {
+    if (!replay && fresh && gameState && o.fastestGraphic) {
         if (auto event = fastestTracker_.update(*gameState)) {
             if (allowed(o.fastestGraphic) && (autonomous || !o.autonomousOnly)) {
                 fastestGraphic_ = std::move(event);
@@ -1129,10 +1139,12 @@ void MainOverlay::renderBroadcastStandings(bool& enabled, bool liveData) {
     if (groups.empty() && !config_->get().broadcastOverlays.editLayout) return;
     // Dynamic minimum height keeps all active class rows visible; retain the
     // old native window title so existing OBS capture and position keys survive.
-    float height = 100;
-    for (const auto& group : groups)
-        height += ImGui::GetTextLineHeight() + 16 +
-            static_cast<float>(group.rows.size()) * (ImGui::GetTextLineHeight() + 9);
+    std::size_t rows = 0;
+    for (const auto& group : groups) rows += group.rows.size();
+    const auto& style = ImGui::GetStyle();
+    const float height = towerMinimumHeight(groups.size(),rows,ImGui::GetTextLineHeight(),
+        style.ItemSpacing.y,style.CellPadding.y,12.0f,
+        config_->get().broadcastOverlays.editLayout ? ImGui::GetFrameHeight() : 0.0f);
     if (beginBroadcastPanel("C-LMU | Top five", enabled, 2, ImVec2(25,255),
                             ImVec2(430,(std::max)(240.0f,height)))) {
         if (groups.empty()) {
@@ -1163,9 +1175,9 @@ void MainOverlay::renderBroadcastStandings(bool& enabled, bool liveData) {
                     if (!d.carNumber.empty())
                         BroadcastTheme::band(d.carNumber.c_str(), BroadcastTheme::category(d.category), true);
                     ImGui::TableSetColumnIndex(2);
-                    ImGui::TextUnformatted(d.name.c_str());
-                    if (ImGui::IsItemHovered() && !d.team.empty() && config_->get().broadcastOverlays.editLayout)
-                        ImGui::SetTooltip("%s", d.team.c_str());
+                    BroadcastTheme::singleLine(d.name);
+                    if (ImGui::IsItemHovered() && config_->get().broadcastOverlays.editLayout)
+                        ImGui::SetTooltip("%s%s%s",d.name.c_str(),d.team.empty()?"":" / ",d.team.c_str());
                     ImGui::TableSetColumnIndex(3);
                     const auto gap = overall ? leaderGap(d) : classGap(d, leader);
                     if (d.status == DriverStatus::DNF) ImGui::TextColored(BroadcastTheme::muted,"DNF");
@@ -1200,10 +1212,10 @@ void MainOverlay::renderBroadcastDriver(bool& enabled, bool autonomous, bool liv
         std::string identity = Theme::categoryName(d.category);
         if (!d.carNumber.empty()) identity += "   #"+d.carNumber;
         BroadcastTheme::band(identity.c_str(), BroadcastTheme::category(d.category));
-        ImGui::TextColored(BroadcastTheme::white,"%s",d.name.c_str());
-        if (!d.team.empty()) ImGui::TextColored(BroadcastTheme::muted,"%s",d.team.c_str());
+        BroadcastTheme::singleLine(d.name,BroadcastTheme::white);
+        if (!d.team.empty()) BroadcastTheme::singleLine(d.team,BroadcastTheme::muted);
         if (!d.carName.empty() && d.carName != d.team)
-            ImGui::TextColored(BroadcastTheme::muted,"%s",d.carName.c_str());
+            BroadcastTheme::singleLine(d.carName,BroadcastTheme::muted);
         const auto all = driverList_->getAll();
         const auto gap = broadcast_overlay::classGap(d, broadcast_overlay::classLeader(all,d.category));
         ImGui::Separator();
@@ -1279,8 +1291,8 @@ void eventDriver(const DriverInfo& d) {
         ImGui::TextColored(BroadcastTheme::accent,"#%s",d.carNumber.c_str());
         ImGui::SameLine();
     }
-    ImGui::TextWrapped("%s",d.name.c_str());
-    if (!d.team.empty()) ImGui::TextColored(BroadcastTheme::muted,"%s",d.team.c_str());
+    BroadcastTheme::singleLine(d.name);
+    if (!d.team.empty()) BroadcastTheme::singleLine(d.team,BroadcastTheme::muted);
 }
 }
 

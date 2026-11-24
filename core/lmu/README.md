@@ -109,3 +109,11 @@ reported in pit lane (not garage or retired), with pit count when available.
 No service duration is inferred. All three are off by default, support Edit
 layout placeholders, and respect the live/autonomous visibility rules.
 They neither change camera selection nor trigger replay or incidents.
+
+
+Broadcast layout estimates the tower minimum height from the number of
+visible classes/rows, font and table padding. Long driver/team names
+are clipped with ellipsis rather than expanding columns. At replay return,
+the pre-return poll is excluded from live graphics; pending fastest-lap
+alerts are cleared on session change, rollback and invalid/empty snapshots.
+Use Rotate classes on short displays if the full tower exceeds screen space.
