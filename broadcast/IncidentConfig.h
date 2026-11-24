@@ -147,7 +147,10 @@ inline constexpr float  SuddenStopDropThreshold = 80.0f;  // km/h peak-to-curren
 inline constexpr float  SuddenStopPeakResetSpeed = 30.0f; // km/h: only count real peaks
 inline constexpr float  SuddenStopPeakTimeout = 8.0f;     // s: forget stale peaks
 inline constexpr float  SuddenStopStoppedMax = 30.0f;     // km/h reject gate (below = candidate)
-inline constexpr int    SuddenStopConfirmFrames = 3;      // sustained low-speed frames
+inline constexpr int    SuddenStopConfirmFrames = 3;      // minimum distinct low-speed samples
+inline constexpr float  SuddenStopConfirmSeconds = 0.2f;  // first-to-third sample at the former 10 Hz
+inline constexpr float  IncidentHistorySeconds = 2.0f;
+inline constexpr int    IncidentHistoryMaxSamples = 256;
 
 // ---------------------------------------------------------------------------
 // WheelLockDetector

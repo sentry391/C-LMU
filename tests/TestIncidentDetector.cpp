@@ -160,3 +160,39 @@ TEST_CASE("IncidentDetector - stopped car detection") {
     }
     CHECK(foundAccident);
 }
+
+TEST_CASE("Sudden stop confirmation uses simulation time at high sampling rates") {
+    SuddenStopDetector detector;
+    CarHistory history;
+    GameState state;
+    state.gameTime = 100.0f;
+    DriverInfo d;
+    d.id = 1; d.speed = 180.0f; d.status = DriverStatus::RUNNING;
+    CHECK_FALSE(detector.detect(d.id,d,history,state).has_value());
+    d.speed=5.0f;
+    d.damageAccumulatedImpact=0.6;
+    state.gameTime=100.1f;
+    CHECK_FALSE(detector.detect(d.id,d,history,state).has_value());
+    for (int i=0;i<10;++i)
+        CHECK_FALSE(detector.detect(d.id,d,history,state).has_value());
+    for (int i=1;i<=9;++i) {
+        state.gameTime=100.1f+0.02f*i;
+        CHECK_FALSE(detector.detect(d.id,d,history,state).has_value());
+    }
+    state.gameTime=100.32f;
+    CHECK(detector.detect(d.id,d,history,state).has_value());
+}
+
+TEST_CASE("Sudden stop cannot infer eight seconds stopped from a new driver default") {
+    SuddenStopDetector detector;
+    CarHistory history;
+    GameState state;
+    state.gameTime=1000.0f;
+    DriverInfo d; d.id=1; d.status=DriverStatus::RUNNING; d.speed=180.0f;
+    CHECK_FALSE(detector.detect(d.id,d,history,state).has_value());
+    d.speed=0;
+    for (int i=1;i<=5;++i) {
+        state.gameTime=1000.0f+0.1f*i;
+        CHECK_FALSE(detector.detect(d.id,d,history,state).has_value());
+    }
+}

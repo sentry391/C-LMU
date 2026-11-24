@@ -105,9 +105,15 @@ std::vector<Incident> IncidentDetector::analyze(const GameState& state) {
         auto& hist = history_[d.id];
 
         hist.snapshots.push_back({gameTime_, d.speed, d.position, d.gapLeader});
-        if (hist.snapshots.size() > 20) {
-            hist.snapshots.erase(hist.snapshots.begin());
-        }
+        // Keep a time window instead of shortening history when SHM
+        // delivers more frames per second. A hard cap bounds paused clocks.
+        hist.snapshots.erase(std::remove_if(hist.snapshots.begin(), hist.snapshots.end(),
+            [&](const Snapshot& snapshot) {
+                return snapshot.gameTime < gameTime_ - IncidentConfig::IncidentHistorySeconds;
+            }), hist.snapshots.end());
+        if (hist.snapshots.size() > IncidentConfig::IncidentHistoryMaxSamples)
+            hist.snapshots.erase(hist.snapshots.begin(), hist.snapshots.begin() +
+                (hist.snapshots.size() - IncidentConfig::IncidentHistoryMaxSamples));
 
         for (auto& det : detectors_) {
             auto result = det->detect(d.id, d, hist, state);

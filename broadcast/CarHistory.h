@@ -23,6 +23,8 @@ struct CarHistory {
     float lastCrashTime = -999.0f;
     float lastTrackPos = 0.0f;
     int suddenStopCount = 0;
+    float suddenStopSince = -1.0f;
+    float suddenStopLastSample = -1.0f;
     float peakSpeed = 0.0f;
     float peakSpeedTime = 0.0f;
     float stoppedTime = 0.0f;

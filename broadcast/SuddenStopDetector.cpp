@@ -4,13 +4,22 @@
 #include <cstdio>
 
 std::optional<Incident> SuddenStopDetector::detect(int driverId, const DriverInfo& current, CarHistory& hist, const GameState& state) {
-    if (state.gameTime - hist.lastCrashTime < minInterval_) return std::nullopt;
-    if (current.isPitting || current.status == DriverStatus::PIT ||
-        current.inGarageStall || current.pitState > 0) return std::nullopt;
-    if (hist.lastLaps > 0 && current.lapsCompleted > hist.lastLaps) return std::nullopt;
-    if (hist.lastTrackPos > 100.0f && current.lapDistance + 100.0f < hist.lastTrackPos) return std::nullopt;
-    if (state.isFullCourseYellow || state.isSafetyCar) return std::nullopt;
-    if (hist.lastIsFullCourseYellow || hist.lastIsSafetyCar) return std::nullopt;
+    auto resetCandidate = [&] {
+        hist.suddenStopCount = 0;
+        hist.suddenStopSince = -1.0f;
+        hist.suddenStopLastSample = -1.0f;
+    };
+    if (state.gameTime - hist.lastCrashTime < minInterval_ ||
+        current.isPitting || current.status == DriverStatus::PIT ||
+        current.inGarageStall || current.pitState > 0 ||
+        (hist.lastLaps > 0 && current.lapsCompleted > hist.lastLaps) ||
+        (hist.lastTrackPos > 100.0f && current.lapDistance + 100.0f < hist.lastTrackPos) ||
+        state.isFullCourseYellow || state.isSafetyCar ||
+        hist.lastIsFullCourseYellow || hist.lastIsSafetyCar) {
+        resetCandidate();
+        stoppedSince_.erase(driverId);
+        return std::nullopt;
+    }
 
     const float dropThreshold = IncidentConfig::SuddenStopDropThreshold;
     const float peakResetSpeed = IncidentConfig::SuddenStopPeakResetSpeed;
@@ -20,7 +29,7 @@ std::optional<Incident> SuddenStopDetector::detect(int driverId, const DriverInf
     // maintained here because StoppedCarDetector is no longer registered). The
     // per-driver map value starts at -999 (sentinel), keeping a stop that begins
     // at gameTime == 0.0 distinguishable from "never stopped" (L11).
-    float& stopped = stoppedSince_[driverId];
+    float& stopped = stoppedSince_.try_emplace(driverId, -999.0f).first->second;
     if (current.speed < IncidentConfig::StoppedSpeed) {
         if (stopped < 0.0f) stopped = state.gameTime;
     } else {
@@ -46,16 +55,22 @@ std::optional<Incident> SuddenStopDetector::detect(int driverId, const DriverInf
     // the peak") is what rejects kerb/grass touches and normal braking zones.
     float drop = hist.peakSpeed - current.speed;
     if (drop < dropThreshold || current.speed > stoppedMax) {
-        // Moving again (past either threshold) resets the confirm counter.
-        if (current.speed > peakResetSpeed || current.speed > stoppedMax)
-            hist.suddenStopCount = 0;
+        resetCandidate();
         return std::nullopt;
     }
 
-    // Debounce: the low speed must persist across several frames so a single
-    // dropped/lagged telemetry frame can't trigger a false accident.
-    hist.suddenStopCount++;
-    if (hist.suddenStopCount < IncidentConfig::SuddenStopConfirmFrames)
+    // Preserve the old 10 Hz confirmation duration at higher sample rates.
+    // Repeated telemetry publishes at the same scoring ET cannot count as
+    // independent elapsed time.
+    if (hist.suddenStopSince < 0.0f || state.gameTime < hist.suddenStopLastSample)
+        resetCandidate();
+    if (hist.suddenStopSince < 0.0f) hist.suddenStopSince = state.gameTime;
+    if (state.gameTime > hist.suddenStopLastSample) {
+        ++hist.suddenStopCount;
+        hist.suddenStopLastSample = state.gameTime;
+    }
+    if (hist.suddenStopCount < IncidentConfig::SuddenStopConfirmFrames ||
+        state.gameTime - hist.suddenStopSince < IncidentConfig::SuddenStopConfirmSeconds)
         return std::nullopt;
 
     // Corroborate it was a real crash (original 2 Aug approach): an impact
@@ -92,7 +107,7 @@ std::optional<Incident> SuddenStopDetector::detect(int driverId, const DriverInf
 
     // Reset peak + counter so the same stop isn't re-triggered next frame.
     hist.peakSpeed = 0.0f;
-    hist.suddenStopCount = 0;
+    resetCandidate();
     stopped = -999.0f;
     return inc;
 }

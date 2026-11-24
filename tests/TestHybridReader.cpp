@@ -345,3 +345,27 @@ TEST_CASE("Native queue bounds memory and explicitly marks overflow or remap") {
     CHECK(queue.status().dropped==2);
     CHECK(queue.drain().samples.empty());
 }
+
+TEST_CASE("Native queue concurrent producer and consumer preserve every sample below capacity") {
+    NativeSampleQueue queue(1024);
+    std::jthread producer([&] {
+        for (int i=1;i<=1000;++i) {
+            GameState state;
+            state.gameTime=static_cast<float>(i);
+            queue.publish(std::move(state));
+        }
+    });
+    int seen=0;
+    while (seen<1000) {
+        auto batch=queue.drain();
+        CHECK_FALSE(batch.discontinuity);
+        for (const auto& entry:batch.samples) {
+            ++seen;
+            CHECK(entry.state.gameTime==static_cast<float>(seen));
+        }
+        if (batch.samples.empty()) std::this_thread::yield();
+    }
+    producer.join();
+    CHECK(queue.status().dropped==0);
+    CHECK(queue.status().captured==1000);
+}
