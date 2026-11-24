@@ -46,7 +46,8 @@ void MainOverlay::render(bool& showDrivers, bool& showIncidents,
                           bool& showReplay,
                           int& highlightedDriverId, int& targetDriverId,
                           float /*deltaTime*/,
-                          const GameState* gameState)
+                          const GameState* gameState,
+                          bool broadcastSnapshotEligible)
 {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     float menuBarH = ImGui::GetFrameHeight();
@@ -104,7 +105,8 @@ void MainOverlay::render(bool& showDrivers, bool& showIncidents,
     }
 
     ImGui::End();
-    renderBroadcastOverlays(targetDriverId, gameState);
+    if (!broadcastSnapshotEligible) resetBroadcastData();
+    renderBroadcastOverlays(targetDriverId, broadcastSnapshotEligible ? gameState : nullptr);
 }
 
 void MainOverlay::renderDriversWindow(int& highlightedDriverId, const GameState* gameState) {

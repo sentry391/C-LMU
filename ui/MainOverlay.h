@@ -37,7 +37,8 @@ public:
                 bool& showReplay,
                 int& highlightedDriverId, int& targetDriverId,
                 float deltaTime,
-                const GameState* gameState = nullptr);
+                const GameState* gameState = nullptr,
+                bool broadcastSnapshotEligible = true);
 
     void resetBroadcastData() { broadcastSnapshotAt_ = {}; fastestTracker_.reset(); fastestGraphic_.reset(); broadcastTrack_.clear(); broadcastSession_.clear(); broadcastGameTime_ = 0; }
     void resetBroadcastLayout() { broadcastResetMask_ = 0x7F; }

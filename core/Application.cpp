@@ -561,7 +561,8 @@ void Application::mainLoop() {
         mainOverlay_.render(showDrivers_, showIncidents_, showCamera_, showAutopilot_,
                            showReplay_,
                            highlightedDriverId_, targetDriverId_, deltaTime,
-                           state.has_value() && !replayActive && !replayOwnsControl ? &state.value() : nullptr);
+                           state.has_value() ? &state.value() : nullptr,
+                           !replayActive && !replayOwnsControl);
 
         manifestWindow_.render(showManifest_);
 
