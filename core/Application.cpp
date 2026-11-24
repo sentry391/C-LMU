@@ -521,12 +521,16 @@ void Application::mainLoop() {
                 ImGui::MenuItem("Focused driver", nullptr, &o.focusedDriver);
                 ImGui::MenuItem("Live / Replay", nullptr, &o.airStatus);
                 ImGui::Separator();
+                ImGui::MenuItem("Battle for position", nullptr, &o.battleGraphic);
+                ImGui::MenuItem("Fastest lap", nullptr, &o.fastestGraphic);
+                ImGui::MenuItem("Pit stop", nullptr, &o.pitGraphic);
+                ImGui::Separator();
                 ImGui::MenuItem("Autonomous mode only", nullptr, &o.autonomousOnly);
                 ImGui::MenuItem("Always on top", nullptr, &o.alwaysOnTop);
                 ImGui::MenuItem("Edit layout", nullptr, &o.editLayout);
                 if (ImGui::MenuItem("Reset layout")) mainOverlay_.resetBroadcastLayout();
-                if (ImGui::MenuItem("Enable all")) o.session = o.standings = o.focusedDriver = o.airStatus = true;
-                if (ImGui::MenuItem("Disable all")) o.session = o.standings = o.focusedDriver = o.airStatus = false;
+                if (ImGui::MenuItem("Enable all")) o.session = o.standings = o.focusedDriver = o.airStatus = o.battleGraphic = o.fastestGraphic = o.pitGraphic = true;
+                if (ImGui::MenuItem("Disable all")) o.session = o.standings = o.focusedDriver = o.airStatus = o.battleGraphic = o.fastestGraphic = o.pitGraphic = false;
                 ImGui::TextDisabled(o.editLayout ? "Layout preview - disable before broadcast" :
                     "Live data panels hidden during managed replays / stale data");
                 ImGui::EndMenu();

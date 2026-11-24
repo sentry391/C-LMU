@@ -97,3 +97,15 @@ class/overall position, class gap, laps, speed, pit stops, status and energy
 (or fuel when no virtual-energy value exists). Optional missing data is omitted.
 The race status and air-status use the same visual palette; no additional REST
 requests, shared memory changes, or modifications to camera/replay logic.
+
+
+Three independent optional event graphics share the same broadcast theme.
+Battle for position compares adjacent class rivals involving the focused car,
+only when a reliable same-lap interval is available (at most 2 seconds).
+Fastest lap displays an observed new class best for eight seconds; the first
+snapshot seeds records without announcing historical laps, and resets on
+replay/disconnect/session changes. Pit stop displays the focused car while
+reported in pit lane (not garage or retired), with pit count when available.
+No service duration is inferred. All three are off by default, support Edit
+layout placeholders, and respect the live/autonomous visibility rules.
+They neither change camera selection nor trigger replay or incidents.

@@ -1,6 +1,7 @@
 #pragma once
 #include "data/types.h"
 #include "BroadcastOverlayModel.h"
+#include "BroadcastEvents.h"
 #include <imgui.h>
 #include <vector>
 #include <functional>
@@ -38,8 +39,8 @@ public:
                 float deltaTime,
                 const GameState* gameState = nullptr);
 
-    void resetBroadcastData() { broadcastSnapshotAt_ = {}; }
-    void resetBroadcastLayout() { broadcastResetMask_ = 0xF; }
+    void resetBroadcastData() { broadcastSnapshotAt_ = {}; fastestTracker_.reset(); fastestGraphic_.reset(); }
+    void resetBroadcastLayout() { broadcastResetMask_ = 0x7F; }
     void setOnTriggerReplay(std::function<void(int, float, const std::string&)> fn) { onTriggerReplay_ = fn; }
     void setOnFocusDriver(std::function<void(int)> fn) { onFocusDriver_ = fn; }
     void setOnSetAnchored(std::function<void(int)> fn) { onSetAnchored_ = fn; }
@@ -97,6 +98,12 @@ private:
     void renderBroadcastOverlays(int targetDriverId, const GameState* gameState);
     unsigned broadcastResetMask_ = 0;
     bool beginBroadcastPanel(const char* title, bool& enabled, unsigned bit, ImVec2 offset, ImVec2 size);
+    broadcast_overlay::FastestTracker fastestTracker_;
+    std::optional<broadcast_overlay::FastestGraphic> fastestGraphic_;
+    std::chrono::steady_clock::time_point fastestUntil_{};
+    void renderBattleGraphic(bool& enabled, const std::optional<broadcast_overlay::BattleGraphic>& event);
+    void renderFastestGraphic(bool& enabled);
+    void renderPitGraphic(bool& enabled, const std::optional<DriverInfo>& event);
     void renderAirStatus(bool& enabled, broadcast_overlay::AirStatus status);
     void renderBroadcastSession(bool& enabled, bool liveData);
     void renderBroadcastStandings(bool& enabled, bool liveData);

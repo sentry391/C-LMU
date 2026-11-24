@@ -1057,6 +1057,36 @@ void MainOverlay::renderBroadcastOverlays(int targetDriverId, const GameState* g
     const auto state = replayManager_ ? replayManager_->getState() : ReplayState::IDLE;
     const auto air = broadcast_overlay::airStatus(o.airStatus, state, fresh, o.editLayout);
     if (air != broadcast_overlay::AirStatus::Hidden) renderAirStatus(o.airStatus, air);
+
+    // Event graphics are passive consumers of live snapshots only.
+    // Never trigger cameras/replays or accumulate fastest laps during replay.
+    if (!fresh) { fastestTracker_.reset(); fastestGraphic_.reset(); }
+    if (!replay && gameState && o.fastestGraphic) {
+        if (auto event = fastestTracker_.update(*gameState)) {
+            if (allowed(o.fastestGraphic) && (autonomous || !o.autonomousOnly)) {
+                fastestGraphic_ = std::move(event);
+                fastestUntil_ = now + std::chrono::seconds(8);
+            }
+        }
+    }
+    if (!o.fastestGraphic || now >= fastestUntil_ || !fresh || replay ||
+        (o.autonomousOnly && !autonomous)) fastestGraphic_.reset();
+    if (!o.fastestGraphic) fastestTracker_.reset();
+    const bool eventLive = fresh && !replay && (!o.autonomousOnly || autonomous);
+    if (allowed(o.battleGraphic) || allowed(o.pitGraphic)) {
+        const auto all = eventLive ? driverList_->getAll() : std::vector<DriverInfo>{};
+        const int focused = camSystem_ ? camSystem_->getCurrentDriverId() : -1;
+        if (allowed(o.battleGraphic)) {
+            const auto event = broadcast_overlay::battleForCamera(all, focused);
+            if (event || o.editLayout) renderBattleGraphic(o.battleGraphic,event);
+        }
+        if (allowed(o.pitGraphic)) {
+            const auto event = broadcast_overlay::pitForCamera(all, focused);
+            if (event || o.editLayout) renderPitGraphic(o.pitGraphic,event);
+        }
+    }
+    if (allowed(o.fastestGraphic) && (fastestGraphic_ || o.editLayout))
+        renderFastestGraphic(o.fastestGraphic);
 }
 
 void MainOverlay::renderBroadcastSession(bool& enabled, bool liveData) {
@@ -1237,6 +1267,71 @@ void MainOverlay::renderAirStatus(bool& enabled, broadcast_overlay::AirStatus st
             draw->AddText(ImVec2(pos.x + (width-text.x)*0.5f, pos.y + (height-text.y)*0.5f),
                 IM_COL32(255,255,255,255), label);
             ImGui::Dummy(ImVec2(width,height));
+        }
+    }
+    endBroadcastPanel();
+}
+
+
+namespace {
+void eventDriver(const DriverInfo& d) {
+    if (!d.carNumber.empty()) {
+        ImGui::TextColored(BroadcastTheme::accent,"#%s",d.carNumber.c_str());
+        ImGui::SameLine();
+    }
+    ImGui::TextWrapped("%s",d.name.c_str());
+    if (!d.team.empty()) ImGui::TextColored(BroadcastTheme::muted,"%s",d.team.c_str());
+}
+}
+
+void MainOverlay::renderBattleGraphic(bool& enabled, const std::optional<broadcast_overlay::BattleGraphic>& event) {
+    if (beginBroadcastPanel("C-LMU | Battle for position", enabled, 16, ImVec2(480,410), ImVec2(460,190))) {
+        if (!event) layoutPlaceholder("BATTLE FOR POSITION");
+        else {
+            const auto& b=*event;
+            BroadcastTheme::band("C-LMU   /   BATTLE FOR POSITION",BroadcastTheme::header);
+            std::string title=std::string(Theme::categoryName(b.ahead.category))+"   /   P"+std::to_string(b.ahead.positionClass);
+            BroadcastTheme::band(title.c_str(),BroadcastTheme::category(b.ahead.category));
+            if (ImGui::BeginTable("##battleDrivers",2,ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings)) {
+                ImGui::TableNextColumn();
+                ImGui::Text("P%d",b.ahead.positionClass); eventDriver(b.ahead);
+                ImGui::TableNextColumn();
+                ImGui::Text("P%d",b.behind.positionClass); eventDriver(b.behind);
+                ImGui::EndTable();
+            }
+            ImGui::TextColored(BroadcastTheme::accent,"INTERVAL   +%.3f s",b.gap);
+        }
+    }
+    endBroadcastPanel();
+}
+
+void MainOverlay::renderFastestGraphic(bool& enabled) {
+    if (beginBroadcastPanel("C-LMU | Fastest lap", enabled, 32, ImVec2(970,410), ImVec2(350,160))) {
+        if (!fastestGraphic_) layoutPlaceholder("FASTEST LAP");
+        else {
+            const auto& f=*fastestGraphic_;
+            BroadcastTheme::band("C-LMU   /   FASTEST LAP",ImVec4(0.39f,0.22f,0.63f,1));
+            BroadcastTheme::band(Theme::categoryName(f.driver.category),BroadcastTheme::category(f.driver.category));
+            eventDriver(f.driver);
+            ImGui::TextColored(ImVec4(0.83f,0.62f,1,1),"%s",formatTime(f.driver.bestLapTime).c_str());
+            ImGui::SameLine();
+            ImGui::TextColored(BroadcastTheme::muted,"-%.3f s",f.improvement);
+        }
+    }
+    endBroadcastPanel();
+}
+
+void MainOverlay::renderPitGraphic(bool& enabled,const std::optional<DriverInfo>& event) {
+    if (beginBroadcastPanel("C-LMU | Pit stop", enabled, 64, ImVec2(970,65), ImVec2(350,165))) {
+        if (!event) layoutPlaceholder("PIT STOP");
+        else {
+            const auto& d=*event;
+            BroadcastTheme::band("C-LMU   /   IN PIT LANE",BroadcastTheme::header);
+            BroadcastTheme::band(Theme::categoryName(d.category),BroadcastTheme::category(d.category));
+            eventDriver(d);
+            if (d.positionClass>0) ImGui::Text("CLASS P%d",d.positionClass);
+            if ((d.hasPitStops || d.pitStops>0) && d.pitStops>=0)
+                ImGui::TextColored(BroadcastTheme::yellow,"PIT STOPS   %d",d.pitStops);
         }
     }
     endBroadcastPanel();

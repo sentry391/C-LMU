@@ -39,6 +39,9 @@ struct AppConfig {
         bool standings = false;
         bool focusedDriver = false;
         bool airStatus = false;
+        bool battleGraphic = false;
+        bool fastestGraphic = false;
+        bool pitGraphic = false;
         int towerMode = 0; // classes, overall, rotate, focused class
         bool autonomousOnly = true;
         bool editLayout = false;

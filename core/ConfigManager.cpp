@@ -165,6 +165,9 @@ nlohmann::json ConfigManager::toJson() const {
         {"standings", config_.broadcastOverlays.standings},
         {"focused_driver", config_.broadcastOverlays.focusedDriver},
         {"air_status", config_.broadcastOverlays.airStatus},
+        {"battle_graphic", config_.broadcastOverlays.battleGraphic},
+        {"fastest_graphic", config_.broadcastOverlays.fastestGraphic},
+        {"pit_graphic", config_.broadcastOverlays.pitGraphic},
         {"tower_mode", config_.broadcastOverlays.towerMode},
         {"autonomous_only", config_.broadcastOverlays.autonomousOnly},
         {"edit_layout", config_.broadcastOverlays.editLayout},
@@ -285,6 +288,9 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
         if (o.contains("standings")) config_.broadcastOverlays.standings = o["standings"];
         if (o.contains("focused_driver")) config_.broadcastOverlays.focusedDriver = o["focused_driver"];
         if (o.contains("air_status")) config_.broadcastOverlays.airStatus = o["air_status"];
+        if (o.contains("battle_graphic")) config_.broadcastOverlays.battleGraphic = o["battle_graphic"];
+        if (o.contains("fastest_graphic")) config_.broadcastOverlays.fastestGraphic = o["fastest_graphic"];
+        if (o.contains("pit_graphic")) config_.broadcastOverlays.pitGraphic = o["pit_graphic"];
         if (o.contains("tower_mode")) {
             const int mode = o["tower_mode"].get<int>();
             config_.broadcastOverlays.towerMode = mode >= 0 && mode <= 3 ? mode : 0;

@@ -1,3 +1,4 @@
+#include "ui/BroadcastEvents.h"
 #include "ui/BroadcastOverlayModel.h"
 #include <doctest/doctest.h>
 #include "core/RESTReader.h"
@@ -180,4 +181,47 @@ TEST_CASE("Class gap never presents overall or ambiguous lapped seconds as class
     CHECK(classGap(follower,&leader).empty());
     follower.category=Category::LMP2;
     CHECK(classGap(follower,&leader).empty());
+}
+
+
+TEST_CASE("Broadcast battle requires adjacent class ranks and known same-lap interval") {
+    using namespace broadcast_overlay;
+    std::vector<DriverInfo> all(3);
+    for (int i=0;i<3;++i) {
+        all[i].id=i+1; all[i].position=i+1; all[i].name="Driver";
+        all[i].category=Category::LMGT3; all[i].status=DriverStatus::RUNNING;
+        all[i].lapsBehindLeader=2;
+    }
+    all[0].category=Category::HYPERCAR;
+    all[2].hasGapNext=true; all[2].gapNext=0.7f; all[2].lapsBehindNext=0;
+    auto b=battleForCamera(all,3);
+    REQUIRE(b.has_value());
+    CHECK(b->ahead.id==2); CHECK(b->behind.id==3);
+    CHECK_FALSE(battleForCamera(all,1).has_value());
+    all[2].lapsBehindLeader=3;
+    CHECK_FALSE(battleForCamera(all,3).has_value());
+    all[2].lapsBehindLeader=2; all[2].isPitting=true;
+    CHECK_FALSE(battleForCamera(all,3).has_value());
+    CHECK(pitForCamera(all,3).has_value());
+    CHECK_FALSE(pitForCamera(all,2).has_value());
+    all[2].inGarageStall=true;
+    CHECK_FALSE(pitForCamera(all,3).has_value());
+}
+TEST_CASE("Fastest lap graphic seeds records and announces only observed new class records") {
+    using namespace broadcast_overlay;
+    FastestTracker tracker;
+    GameState s;
+    s.trackName="Track"; s.session="Race"; s.gameTime=100;
+    DriverInfo d; d.id=4; d.name="Driver"; d.category=Category::LMGT3;
+    d.bestLapTime=100; d.lapsCompleted=1; s.drivers={d};
+    CHECK_FALSE(tracker.update(s).has_value());
+    s.gameTime=200; s.drivers[0].bestLapTime=99; s.drivers[0].lapsCompleted=2;
+    auto event=tracker.update(s); REQUIRE(event.has_value());
+    CHECK(event->improvement==doctest::Approx(1));
+    CHECK_FALSE(tracker.update(s).has_value());
+    s.gameTime=300; s.drivers[0].name="New occupant"; s.drivers[0].bestLapTime=98; s.drivers[0].lapsCompleted=3;
+    CHECK_FALSE(tracker.update(s).has_value());
+    s.gameTime=10; s.drivers[0].bestLapTime=97;
+    CHECK_FALSE(tracker.update(s).has_value());
+    tracker.reset(); CHECK_FALSE(tracker.update(s).has_value());
 }

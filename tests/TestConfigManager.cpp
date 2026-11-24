@@ -99,3 +99,18 @@ TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
     CHECK_FALSE(loaded.get().broadcastOverlays.alwaysOnTop);
     std::filesystem::remove(path);
 }
+
+
+TEST_CASE("Optional event overlay switches default off and persist independently") {
+    const auto path=makeConfigTestPath();
+    ConfigManager source(path.string());
+    auto& o=source.get().broadcastOverlays;
+    CHECK_FALSE(o.battleGraphic); CHECK_FALSE(o.fastestGraphic); CHECK_FALSE(o.pitGraphic);
+    o.battleGraphic=true; o.pitGraphic=true;
+    REQUIRE(source.save());
+    ConfigManager loaded(path.string()); REQUIRE(loaded.load());
+    CHECK(loaded.get().broadcastOverlays.battleGraphic);
+    CHECK_FALSE(loaded.get().broadcastOverlays.fastestGraphic);
+    CHECK(loaded.get().broadcastOverlays.pitGraphic);
+    std::filesystem::remove(path);
+}
