@@ -44,6 +44,8 @@ bool WebSocketReader::parseUrl() {
 }
 
 bool WebSocketReader::connectInternal() {
+    std::lock_guard<std::mutex> handlesLock(handlesMutex_);
+    if (shutdown_) return false;
     hSession_ = WinHttpOpen(L"LMUBroadcast/1.0",
                            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                            nullptr, nullptr, 0);
@@ -125,6 +127,7 @@ bool WebSocketReader::connectInternal() {
 }
 
 bool WebSocketReader::connect() {
+    std::lock_guard<std::mutex> lifecycleLock(lifecycleMutex_);
     if (receiveThread_.joinable()) return connected_.load();
     shutdown_ = false;
     if (!connectInternal()) return false;
@@ -133,19 +136,23 @@ bool WebSocketReader::connect() {
 }
 
 void WebSocketReader::disconnect() {
+    std::lock_guard<std::mutex> lifecycleLock(lifecycleMutex_);
     shutdown_ = true;
     connected_ = false;
 
-    if (hWebSocket_) {
-        // Initiate close to cancel a blocking receive. The receive thread owns
-        // final socket-handle cleanup when it wakes up.
-        WinHttpWebSocketClose(hWebSocket_,
-            WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
+    {
+        std::lock_guard<std::mutex> handlesLock(handlesMutex_);
+        if (hWebSocket_) {
+            // Keep the handle alive while requesting protocol shutdown.
+            WinHttpWebSocketShutdown(hWebSocket_,
+                WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
+        }
     }
 
     if (receiveThread_.joinable()) {
         receiveThread_.join();
     }
+    connected_ = false;
 
     if (hWebSocket_) {
         WinHttpCloseHandle(hWebSocket_);
@@ -208,6 +215,7 @@ void WebSocketReader::receiveLoop() {
             reconnectDelay = 1000;
         }
 
+        if (shutdown_) break;
         DWORD bytesRead = 0;
         WINHTTP_WEB_SOCKET_BUFFER_TYPE bufferType;
 
@@ -222,6 +230,8 @@ void WebSocketReader::receiveLoop() {
                 std::lock_guard<std::mutex> lock(stateMutex_);
                 latestState_.reset();
             }
+            {
+            std::lock_guard<std::mutex> handlesLock(handlesMutex_);
             if (hWebSocket_) {
                 // Release the socket handle after receive has completed or failed.
                 WinHttpCloseHandle(hWebSocket_);
@@ -230,6 +240,7 @@ void WebSocketReader::receiveLoop() {
             if (hSession_) {
                 WinHttpCloseHandle(hSession_);
                 hSession_ = nullptr;
+            }
             }
             if (shutdown_) break;
             waitForReconnect(reconnectDelay);
