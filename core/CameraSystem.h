@@ -7,7 +7,8 @@ public:
     CameraSystem();
 
     void setReader(IGameDataReader* reader);
-    bool applyCamera(const CameraDef& camera, int driverId);
+    bool applyCamera(const CameraDef& camera, int driverId, bool force = false);
+    void invalidateSelection() { currentDriver_ = -1; }
 
     CameraDef getCurrent() const { return current_; }
     int getCurrentDriverId() const { return currentDriver_; }

@@ -8,8 +8,8 @@ void CameraSystem::setReader(IGameDataReader* reader) {
     currentDriver_ = -1;
 }
 
-bool CameraSystem::applyCamera(const CameraDef& camera, int driverId) {
-    if (reader_ && currentDriver_ >= 0 && current_.id == camera.id && currentDriver_ == driverId) {
+bool CameraSystem::applyCamera(const CameraDef& camera, int driverId, bool force) {
+    if (!force && reader_ && currentDriver_ >= 0 && current_.id == camera.id && currentDriver_ == driverId) {
         current_ = camera;
         return true;
     }

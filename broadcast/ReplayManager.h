@@ -74,6 +74,8 @@ private:
     float timer_ = 0.0f;
     float cooldownTimer_ = 0.0f;
     float startupTimer_ = 0.0f;
+    bool startupCommandFailed_ = false;
+    static constexpr float STARTUP_COMMAND_RETRY_DELAY = 0.5f;
     float currentGameTime_ = 0.0f;
     std::deque<ReplayIncidentEvent> queue_;
 
@@ -117,6 +119,7 @@ private:
     void processQueue();
     void setState(ReplayState newState);
     void tryToggleReplay();
+    bool applyReplayCamera();
     void restoreAutopilots();
     void abortStartup();
 };

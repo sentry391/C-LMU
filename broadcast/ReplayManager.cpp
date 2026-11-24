@@ -14,6 +14,7 @@ void ReplayManager::setState(ReplayState newState) {
     ReplayState oldState = state_;
     state_ = newState;
     timer_ = 0.0f;
+    startupCommandFailed_ = false;
     if (newState == ReplayState::PLAYING ||
         newState == ReplayState::RETURNING_TO_LIVE ||
         newState == ReplayState::COOLDOWN ||
@@ -106,13 +107,17 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
             timer_ += deltaTime;
             startupTimer_ += deltaTime;
             if (startupTimer_ > STARTUP_TIMEOUT) { abortStartup(); break; }
-            if (timer_ >= FOCUS_DELAY) {
+            if (timer_ >= (startupCommandFailed_ ? STARTUP_COMMAND_RETRY_DELAY : FOCUS_DELAY)) {
                 // The incident is reproduced at a past time; the LIVE standings
                 // no longer reflect the car's state at that moment (it may be
                 // pitting / towed / DNF by now), so never abort based on live
                 // status. Just apply the focus when a specific driver was asked.
-                if (currentEvent_.driverId >= 0 && reader_) {
-                    reader_->focusDriver(currentEvent_.driverId);
+                if (currentEvent_.driverId >= 0 &&
+                    (!reader_ || !reader_->focusDriver(currentEvent_.driverId))) {
+                    startupCommandFailed_ = true;
+                    timer_ = 0.0f;
+                    std::cerr << "[Replay] Driver focus failed; retrying\n";
+                    break;
                 }
                 setState(ReplayState::FOCUSING_CAMERA);
             }
@@ -123,14 +128,12 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
             timer_ += deltaTime;
             startupTimer_ += deltaTime;
             if (startupTimer_ > STARTUP_TIMEOUT) { abortStartup(); break; }
-            if (timer_ >= CAMERA_SWITCH_DELAY) {
-                if (currentEvent_.driverId >= 0 && camSystem_) {
-                    CameraDef cam;
-                    cam.id = currentEvent_.cameraId;
-                    cam.name = "ReplayCam";
-                    cam.type = CameraType::TV1;
-                    cam.targetDriverId = currentEvent_.driverId;
-                    camSystem_->applyCamera(cam, currentEvent_.driverId);
+            if (timer_ >= (startupCommandFailed_ ? STARTUP_COMMAND_RETRY_DELAY : CAMERA_SWITCH_DELAY)) {
+                if (!applyReplayCamera()) {
+                    startupCommandFailed_ = true;
+                    timer_ = 0.0f;
+                    std::cerr << "[Replay] Camera selection failed; retrying\n";
+                    break;
                 }
                 focusRefreshTimer_ = 0.0f;
                 setState(ReplayState::PLAYING);
@@ -154,13 +157,8 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
             cameraRefreshTimer_ += deltaTime;
             if (cameraRefreshTimer_ >= CAMERA_REFRESH_INTERVAL) {
                 cameraRefreshTimer_ = 0.0f;
-                if (currentEvent_.driverId >= 0 && camSystem_) {
-                    CameraDef cam;
-                    cam.id = currentEvent_.cameraId;
-                    cam.name = "ReplayCam";
-                    cam.type = CameraType::TV1;
-                    cam.targetDriverId = currentEvent_.driverId;
-                    camSystem_->applyCamera(cam, currentEvent_.driverId);
+                if (!applyReplayCamera()) {
+                    std::cerr << "[Replay] Camera refresh failed\n";
                 }
             }
 
@@ -192,6 +190,7 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
                 if (active.has_value() && !*active) {
                     // Restore control only after the game confirms live mode.
                     returnToLiveRetryCount_ = 0;
+                    if (camSystem_) camSystem_->invalidateSelection();
                     restoreAutopilots();
                     cooldownTimer_ = config_.cooldownSeconds;
                     setState(ReplayState::COOLDOWN);
@@ -217,6 +216,21 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
             break;
         }
     }
+}
+
+bool ReplayManager::applyReplayCamera() {
+    if (currentEvent_.driverId < 0) return true; // No particular driver requested.
+    if (!reader_) return false;
+    if (!camSystem_) {
+        return reader_->sendCameraCommand(currentEvent_.cameraId, currentEvent_.driverId);
+    }
+    CameraDef cam;
+    cam.id = currentEvent_.cameraId;
+    cam.name = "ReplayCam";
+    cam.type = CameraType::TV1;
+    cam.targetDriverId = currentEvent_.driverId;
+    // The simulator can change focus independently while entering/playing replay.
+    return camSystem_->applyCamera(cam, currentEvent_.driverId, true);
 }
 
 void ReplayManager::tryToggleReplay() {
