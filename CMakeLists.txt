@@ -173,6 +173,9 @@ set(DOCTEST_HEADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendor")
 set(TEST_SOURCES
     tests/TestMain.cpp
     tests/TestConfigManager.cpp
+    tests/TestReplayManager.cpp
+    broadcast/ReplayManager.cpp
+    core/CameraSystem.cpp
     tests/TestIncidentDetector.cpp
     tests/TestIncidentDetectorV2.cpp
     tests/TestIncidentClassifier.cpp

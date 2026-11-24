@@ -3,6 +3,7 @@
 #include <vector>
 #include <deque>
 #include <functional>
+#include <optional>
 
 class IGameDataReader;
 class CameraSystem;
@@ -77,6 +78,7 @@ private:
     std::deque<ReplayIncidentEvent> queue_;
 
     ReplayIncidentEvent currentEvent_;
+    std::optional<ReplayIncidentEvent> pendingManualEvent_;
     ReplayIncidentEvent lastManualEvent_;
     bool driverAutopilotWasEnabled_ = false;
     bool cameraAutopilotWasEnabled_ = false;

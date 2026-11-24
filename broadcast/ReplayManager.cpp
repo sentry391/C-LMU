@@ -31,10 +31,15 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
         currentGameTime_ = state.gameTime;
     }
     if (!config_.enabled) {
-        if (state_ != ReplayState::IDLE) {
+        pendingManualEvent_.reset();
+        if (isReplayActive() && state_ != ReplayState::RETURNING_TO_LIVE) {
             abortReplay();
         }
-        return;
+        // Disabling replay must not prevent completion of return-to-live.
+        if (state_ != ReplayState::RETURNING_TO_LIVE) {
+            if (state_ == ReplayState::COOLDOWN) setState(ReplayState::IDLE);
+            return;
+        }
     }
 
     switch (state_) {
@@ -163,7 +168,8 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
             replayVerifyTimer_ += deltaTime;
             if (replayVerifyTimer_ >= REPLAY_VERIFY_INTERVAL) {
                 replayVerifyTimer_ = 0.0f;
-                if (reader_ && !reader_->isReplayActive()) {
+                const auto active = reader_ ? reader_->queryReplayActive() : std::nullopt;
+                if (active.has_value() && !*active) {
                     std::cerr << "[Replay] Game exited replay mode unexpectedly\n";
                     returnToLive();
                     break;
@@ -178,35 +184,34 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
 
         case ReplayState::RETURNING_TO_LIVE: {
             timer_ += deltaTime;
-            if (timer_ >= RETURN_TO_LIVE_DELAY) {
-                // Check if game is still in replay mode before toggling
-                if (reader_ && !reader_->isReplayActive()) {
+            const float retryDelay = returnToLiveRetryCount_ >= MAX_RETURN_RETRIES
+                ? 2.0f : RETURN_TO_LIVE_DELAY;
+            if (timer_ >= retryDelay) {
+                timer_ = 0.0f;
+                const auto active = reader_ ? reader_->queryReplayActive() : std::nullopt;
+                if (active.has_value() && !*active) {
+                    // Restore control only after the game confirms live mode.
                     returnToLiveRetryCount_ = 0;
                     restoreAutopilots();
                     cooldownTimer_ = config_.cooldownSeconds;
                     setState(ReplayState::COOLDOWN);
-                } else if (reader_ && reader_->toggleReplayMode()) {
-                    returnToLiveRetryCount_ = 0;
-                    restoreAutopilots();
-                    cooldownTimer_ = config_.cooldownSeconds;
-                    setState(ReplayState::COOLDOWN);
-                } else if (reader_) {
-                    returnToLiveRetryCount_++;
-                    std::cerr << "[Replay] Failed to exit replay mode (attempt "
-                              << returnToLiveRetryCount_ << "/" << MAX_RETURN_RETRIES << ")\n";
-                    if (returnToLiveRetryCount_ < MAX_RETURN_RETRIES) {
-                        timer_ = 0.0f;
-                    } else {
-                        std::cerr << "[Replay] Max return retries reached, forcing live\n";
-                        returnToLiveRetryCount_ = 0;
-                        restoreAutopilots();
-                        cooldownTimer_ = config_.cooldownSeconds;
-                        setState(ReplayState::COOLDOWN);
+                    if (config_.enabled && pendingManualEvent_) {
+                        const auto event = *pendingManualEvent_;
+                        pendingManualEvent_.reset();
+                        beginReplay(event);
                     }
                 } else {
-                    restoreAutopilots();
-                    cooldownTimer_ = config_.cooldownSeconds;
-                    setState(ReplayState::COOLDOWN);
+                    // A toggle is not idempotent: only send it when replay
+                    // is confirmed active. Re-check on the next tick.
+                    if (active.has_value() && *active) {
+                        reader_->toggleReplayMode();
+                    }
+                    if (returnToLiveRetryCount_ < MAX_RETURN_RETRIES) {
+                        ++returnToLiveRetryCount_;
+                        if (returnToLiveRetryCount_ == MAX_RETURN_RETRIES) {
+                            std::cerr << "[Replay] Live mode not confirmed; continuing recovery with slower retries\n";
+                        }
+                    }
                 }
             }
             break;
@@ -222,16 +227,18 @@ void ReplayManager::tryToggleReplay() {
     }
 
     // Verify the game is not already in replay mode
-    if (reader_->isReplayActive()) {
+    const auto active = reader_->queryReplayActive();
+    if (active.has_value() && *active) {
         // Already in replay — proceed directly to seeking
         replayRetryCount_ = 0;
         setState(ReplayState::SEEKING);
         return;
     }
 
-    if (reader_->toggleReplayMode()) {
+    if (active.has_value() && !*active && reader_->toggleReplayMode()) {
         // Confirm the game actually entered replay mode
-        if (reader_->isReplayActive()) {
+        const auto confirmed = reader_->queryReplayActive();
+        if (confirmed.has_value() && *confirmed) {
             replayRetryCount_ = 0;
             setState(ReplayState::SEEKING);
             return;
@@ -276,9 +283,6 @@ void ReplayManager::queueIncident(const ReplayIncidentEvent& event) {
 }
 
 void ReplayManager::triggerManualReplay(float secondsBack, int driverId, int cameraId) {
-    if (state_ != ReplayState::IDLE) {
-        abortReplay();
-    }
     ReplayIncidentEvent event;
     event.driverId = driverId;
     event.cameraId = cameraId;
@@ -294,9 +298,6 @@ void ReplayManager::triggerManualReplay(float secondsBack, int driverId, int cam
 }
 
 void ReplayManager::triggerIncidentReplay(int driverId, float gameTime, int cameraId) {
-    if (state_ != ReplayState::IDLE) {
-        abortReplay();
-    }
     ReplayIncidentEvent event;
     event.driverId = driverId;
     event.cameraId = cameraId;
@@ -308,36 +309,14 @@ void ReplayManager::triggerIncidentReplay(int driverId, float gameTime, int came
 
 void ReplayManager::repeatLastManualReplay() {
     if (lastManualEvent_.driverId < 0) return;
-    if (state_ != ReplayState::IDLE) {
-        abortReplay();
-    }
     beginReplay(lastManualEvent_);
 }
 
 void ReplayManager::abortReplay() {
-    bool shouldToggle = (state_ == ReplayState::PLAYING || state_ == ReplayState::FOCUSING ||
-                         state_ == ReplayState::FOCUSING_CAMERA || state_ == ReplayState::SEEKING);
-    if (reader_ && shouldToggle && reader_->isReplayActive()) {
-        // If the toggle fails the game stays in replay while we would drop to
-        // COOLDOWN, desynchronising the state machine from the game. Route
-        // through the returning-to-live flow so the toggle is retried and the
-        // autopilots are restored inside a known-good path.
-        if (!reader_->toggleReplayMode()) {
-            std::cerr << "[Replay] abortReplay: failed to exit replay mode, retrying\n";
-            restoreAutopilots();
-            currentEvent_ = ReplayIncidentEvent{};
-            replayRetryCount_ = 0;
-            returnToLiveRetryCount_ = 0;
-            returnToLive();
-            return;
-        }
-    }
-    restoreAutopilots();
-    currentEvent_ = ReplayIncidentEvent{};
-    replayRetryCount_ = 0;
+    pendingManualEvent_.reset();
+    if (!isReplayActive() || state_ == ReplayState::RETURNING_TO_LIVE) return;
     returnToLiveRetryCount_ = 0;
-    cooldownTimer_ = config_.cooldownSeconds;
-    setState(ReplayState::COOLDOWN);
+    returnToLive();
 }
 
 const ReplayIncidentEvent* ReplayManager::getCurrentEvent() const {
@@ -360,6 +339,13 @@ std::string ReplayManager::getStateName() const {
 }
 
 void ReplayManager::beginReplay(const ReplayIncidentEvent& event) {
+    if (!config_.enabled || !reader_ || !reader_->supportsReplay()) return;
+    if (isReplayActive()) {
+        // Preserve a replacement manual request until live mode is confirmed.
+        pendingManualEvent_ = event;
+        if (state_ != ReplayState::RETURNING_TO_LIVE) returnToLive();
+        return;
+    }
     currentEvent_ = event;
     replayRetryCount_ = 0;
     returnToLiveRetryCount_ = 0;

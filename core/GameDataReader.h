@@ -25,5 +25,8 @@ public:
     // Replay commands (default no-op for non-REST readers)
     virtual bool toggleReplayMode() { return false; }
     virtual bool isReplayActive() { return false; }
+    // nullopt means unsupported or unavailable; never assume live on failure.
+    virtual std::optional<bool> queryReplayActive() { return std::nullopt; }
+    virtual bool supportsReplay() const { return false; }
     virtual bool setReplayTime(float seconds) { return false; }
 };

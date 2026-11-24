@@ -222,16 +222,21 @@ bool RESTReader::toggleReplayMode() {
 }
 
 bool RESTReader::isReplayActive() {
+    return queryReplayActive().value_or(false);
+}
+
+std::optional<bool> RESTReader::queryReplayActive() {
     auto result = httpGet("/rest/replay/isActive");
     try {
         auto j = nlohmann::json::parse(result);
         if (j.is_boolean()) return j.get<bool>();
         if (j.is_string()) {
             auto s = j.get<std::string>();
-            return s == "true" || s == "True" || s == "TRUE";
+            if (s == "true" || s == "True" || s == "TRUE") return true;
+            if (s == "false" || s == "False" || s == "FALSE") return false;
         }
-    } catch (...) {}
-    return false;
+    } catch (const std::exception&) {}
+    return std::nullopt;
 }
 
 bool RESTReader::setReplayTime(float seconds) {

@@ -22,6 +22,8 @@ public:
     bool focusCamera(int cameraType, int trackSideGroup, int shouldAdvance = 0) override;
     bool toggleReplayMode() override;
     bool isReplayActive() override;
+    std::optional<bool> queryReplayActive() override;
+    bool supportsReplay() const override { return true; }
     bool setReplayTime(float seconds) override;
 
     void setPollIntervalMs(int ms) {

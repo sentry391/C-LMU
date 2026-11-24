@@ -248,6 +248,9 @@ bool HybridReader::toggleReplayMode() {
 bool HybridReader::isReplayActive() {
     return rest_ && rest_->isReplayActive();
 }
+std::optional<bool> HybridReader::queryReplayActive() {
+    return rest_ ? rest_->queryReplayActive() : std::nullopt;
+}
 bool HybridReader::setReplayTime(float seconds) {
     return rest_ && rest_->setReplayTime(seconds);
 }
