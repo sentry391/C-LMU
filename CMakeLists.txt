@@ -172,6 +172,7 @@ endif()
 set(DOCTEST_HEADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendor")
 set(TEST_SOURCES
     tests/TestMain.cpp
+    tests/TestConfigManager.cpp
     tests/TestIncidentDetector.cpp
     tests/TestIncidentDetectorV2.cpp
     tests/TestIncidentClassifier.cpp
@@ -179,6 +180,7 @@ set(TEST_SOURCES
     tests/TestGreenFlag.cpp
     tests/TestOvertakePredictor.cpp
     core/RESTReader.cpp
+    core/ConfigManager.cpp
     core/GameDataReader.cpp
     broadcast/IncidentDetector.cpp
     broadcast/IncidentClassifier.cpp
