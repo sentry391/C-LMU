@@ -4,7 +4,7 @@
   "description": "LMU Broadcasting Tool",
   "dependencies": [
     "nlohmann-json",
-    "imgui[dx11-binding,win32-binding]",
+    "imgui[docking-experimental,dx11-binding,win32-binding]",
     "doctest"
   ]
 }
