@@ -229,22 +229,26 @@ std::optional<GameState> SHMReader::poll() {
     // Harden it with a bounded "stable snapshot" loop: re-read the guard
     // fields (mCurrentET / mNumVehicles) atomically after each copy and only
     // accept a snapshot whose guards did not move while the ~250 KB copy was
-    // in flight. If the sim keeps publishing through all attempts we fall back
-    // to the last best-effort copy (processSnapshot still clamps/validates the
-    // ranges). Documented limitation kept: a SCORING and a TELEMETRY publish
-    // carrying the same mCurrentET are still collapsed into one snapshot here,
-    // since the SME_UPDATE_* flags cannot be consumed without write access.
+    // in flight. If all attempts overlap a publish, discard the snapshot and
+    // retry on the next poll rather than processing known-inconsistent data.
+    // Documented limitation kept: a SCORING and a TELEMETRY publish carrying
+    // the same mCurrentET are still collapsed into one snapshot here, since
+    // the SME_UPDATE_* flags cannot be consumed without write access.
     constexpr int kMaxCopyAttempts = 4;
     const auto& live = layout_->data;
     double etGuard = loadETGuard(live);
     long countGuard = loadCountGuard(live);
+    bool snapshotStable = false;
     for (int attempt = 0; attempt < kMaxCopyAttempts; ++attempt) {
         copySnapshotUnconditional(*copied_, live);
-        if (loadETGuard(live) == etGuard && loadCountGuard(live) == countGuard)
+        if (loadETGuard(live) == etGuard && loadCountGuard(live) == countGuard) {
+            snapshotStable = true;
             break; // guards stable across the copy -> snapshot is coherent
+        }
         etGuard = loadETGuard(live);
         countGuard = loadCountGuard(live);
     }
+    if (!snapshotStable) return std::nullopt;
     if (copied_->scoring.scoringInfo.mCurrentET == prevET_) return std::nullopt;
     return processSnapshot(*copied_, true);
 }
