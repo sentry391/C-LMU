@@ -236,30 +236,14 @@ void Application::initImGui() {
     fontCfg.FontDataOwnedByAtlas = false;
     ImFont* defaultFont = io.Fonts->AddFontDefault();
     ImFont* fntBarlowBold16   = loadFont("fonts/BarlowCondensed-Bold.ttf", 16.0f, &fontCfg);
-    ImFont* fntBarlowBold28   = loadFont("fonts/BarlowCondensed-Bold.ttf", 28.0f, &fontCfg);
-    ImFont* fntBarlowBold24   = loadFont("fonts/BarlowCondensed-Bold.ttf", 24.0f, &fontCfg);
-    ImFont* fntBarlowReg16    = loadFont("fonts/BarlowCondensed-Regular.ttf", 16.0f, &fontCfg);
-    ImFont* fntBarlowReg20    = loadFont("fonts/BarlowCondensed-Regular.ttf", 20.0f, &fontCfg);
-    ImFont* fntMontserrat18   = loadFont("fonts/Montserrat-Variable.ttf", 18.0f, &fontCfg);
-    ImFont* fntMontserrat24   = loadFont("fonts/Montserrat-Variable.ttf", 24.0f, &fontCfg);
 
     if (!fntBarlowBold16) fntBarlowBold16 = defaultFont;
-    if (!fntBarlowBold28) fntBarlowBold28 = defaultFont;
-    if (!fntBarlowBold24) fntBarlowBold24 = defaultFont;
-    if (!fntBarlowReg16) fntBarlowReg16 = defaultFont;
-    if (!fntBarlowReg20) fntBarlowReg20 = defaultFont;
-    if (!fntMontserrat18) fntMontserrat18 = defaultFont;
-    if (!fntMontserrat24) fntMontserrat24 = defaultFont;
 
     io.FontDefault = fntBarlowBold16;
 
     ImGui_ImplWin32_Init(hwnd_);
     ImGui_ImplDX11_Init(pd3dDevice_, pd3dDeviceContext_);
 
-    MainOverlay::setOverlayFont(fntBarlowBold28);
-    MainOverlay::setOverlaySmallFont(fntBarlowReg16);
-    MainOverlay::setOverlayBadgeFont(fntBarlowBold28);
-    MainOverlay::setOverlayTelemetryFont(fntBarlowReg20);
 }
 
 void Application::initSystems() {
@@ -325,7 +309,6 @@ void Application::initSystems() {
     showCamera_ = cfg.ui.showCamera;
     showAutopilot_ = cfg.ui.showAutopilot;
     showReplay_ = cfg.ui.showReplay;
-    showOverlay_ = cfg.ui.showOverlay;
 
     lastTime_ = std::chrono::steady_clock::now();
 
@@ -536,7 +519,7 @@ void Application::mainLoop() {
         }
 
         mainOverlay_.render(showDrivers_, showIncidents_, showCamera_, showAutopilot_,
-                           showReplay_, showOverlay_,
+                           showReplay_,
                            highlightedDriverId_, targetDriverId_, deltaTime,
                            state.has_value() ? &state.value() : nullptr);
 
@@ -551,7 +534,6 @@ void Application::mainLoop() {
             cfg.ui.showCamera = showCamera_;
             cfg.ui.showAutopilot = showAutopilot_;
             cfg.ui.showReplay = showReplay_;
-            cfg.ui.showOverlay = showOverlay_;
             cfg.customWeights = driverAutopilot_.getCustomWeights();
             cfg.enabledClasses = driverAutopilot_.getEnabledClasses();
             auto now = std::chrono::steady_clock::now();

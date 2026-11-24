@@ -160,7 +160,6 @@ nlohmann::json ConfigManager::toJson() const {
     j["ui"]["show_camera"] = config_.ui.showCamera;
     j["ui"]["show_autopilot"] = config_.ui.showAutopilot;
     j["ui"]["show_replay"] = config_.ui.showReplay;
-    j["ui"]["show_overlay"] = config_.ui.showOverlay;
 
     return j;
 }
@@ -277,7 +276,6 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
         if (u.contains("show_camera")) config_.ui.showCamera = u["show_camera"];
         if (u.contains("show_autopilot")) config_.ui.showAutopilot = u["show_autopilot"];
         if (u.contains("show_replay")) config_.ui.showReplay = u["show_replay"];
-        if (u.contains("show_overlay")) config_.ui.showOverlay = u["show_overlay"];
     }
 
 }

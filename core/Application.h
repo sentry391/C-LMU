@@ -87,7 +87,6 @@ private:
     bool showCamera_ = true;
     bool showAutopilot_ = true;
     bool showReplay_ = true;
-    bool showOverlay_ = false;
     bool showManifest_ = false;
 
     // Focus driver SHM

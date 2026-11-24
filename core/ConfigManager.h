@@ -40,7 +40,6 @@ struct AppConfig {
         bool showCamera = true;
         bool showAutopilot = true;
         bool showReplay = true;
-        bool showOverlay = false;
     } ui;
 };
 

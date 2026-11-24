@@ -31,7 +31,7 @@ public:
 
     void render(bool& showDrivers, bool& showIncidents,
                 bool& showCamera, bool& showAutopilot,
-                bool& showReplay, bool& showOverlay,
+                bool& showReplay,
                 int& highlightedDriverId, int& targetDriverId,
                 float deltaTime,
                 const GameState* gameState = nullptr);
@@ -39,10 +39,6 @@ public:
     void setOnTriggerReplay(std::function<void(int, float)> fn) { onTriggerReplay_ = fn; }
     void setOnFocusDriver(std::function<void(int)> fn) { onFocusDriver_ = fn; }
     void setOnSetAnchored(std::function<void(int)> fn) { onSetAnchored_ = fn; }
-    static void setOverlayFont(ImFont* font) { overlayFont_ = font; }
-    static void setOverlaySmallFont(ImFont* font) { overlaySmallFont_ = font; }
-    static void setOverlayBadgeFont(ImFont* font) { overlayBadgeFont_ = font; }
-    static void setOverlayTelemetryFont(ImFont* font) { overlayTelemetryFont_ = font; }
 
 private:
     ConfigManager* config_;
@@ -72,9 +68,6 @@ private:
     void renderCameraWindow(int& targetDriverId);
     void renderAutopilotWindow();
     void renderReplayWindow();
-    void renderOverlayWindow();
-    void renderStatusOverlay();
-    void renderTelemetryOverlay();
     void renderTimingGrid(std::vector<DriverInfo>& drivers, int& highlightedDriverId);
     void renderIncidentTable(const std::vector<Incident>& incidents);
     void renderSessionHeader(const GameState* gameState = nullptr);
@@ -96,38 +89,10 @@ private:
     CachedSessionInfo cachedSession_;
     std::string lastSession_;
 
-    struct OverlayConfig {
-        float posX = 12.0f;
-        float posY = 50.0f;
-        float bgAlpha = 0.85f;
-        bool showTelemetry = true;
-    };
-    OverlayConfig overlayCfg_;
-
-    // Reusable overlay panel: translucent rounded box with accent bar.
-    // Returns the draw context; must be paired with endOverlayPanel().
-    struct OverlayPanel {
-        ImVec2 pos;
-        ImVec2 size;
-        ImDrawList* dl = nullptr;
-        ImU32 accent;
-        ImU32 accentDim;
-    };
-    OverlayPanel beginOverlayPanel(float winW, float winH, bool isReplay,
-                                   const char* windowId, float posX, float posY);
-    void endOverlayPanel();
-    void drawDriverBadge(const OverlayPanel& p, int driverId);
-    std::optional<DriverInfo> getFocusedDriver() const;
-    static const char* categoryLabel(Category cat);
-
     void renderAutopilotStats();
     void renderCustomWeights(AutopilotWeights& weights);
     void renderClassFilters();
 
-    static ImFont* overlayFont_;
-    static ImFont* overlaySmallFont_;
-    static ImFont* overlayBadgeFont_;
-    static ImFont* overlayTelemetryFont_;
 
     // Helpers
     static ImU32 colorForIncidentType(IncidentType type);
