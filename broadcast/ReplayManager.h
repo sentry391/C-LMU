@@ -14,6 +14,10 @@ class DriverAutopilot;
 class CameraAutopilot;
 class IncidentTracker;
 
+enum class ReplayRequestOrigin {
+    AutomaticIncident, SelectedIncident, ManualRewind, RepeatLast
+};
+
 struct ReplayIncidentEvent {
     int driverId = -1;
     float gameTime = 0.0f;
@@ -21,6 +25,7 @@ struct ReplayIncidentEvent {
     std::string driverName;
     float priority = 0.0f;
     bool applyLeadIn = true;   // subtract offsetSeconds before the incident (incident replays) vs. exact rewind (manual)
+    ReplayRequestOrigin origin = ReplayRequestOrigin::AutomaticIncident;
 };
 
 class ReplayManager {
@@ -140,6 +145,7 @@ private:
     DiagnosticClock::time_point diagnosticStart_{};
     DiagnosticClock::time_point diagnosticLastSample_{};
     double diagnosticMaxFrameMs_ = 0.0;
+    unsigned diagnosticSnapshots_ = 0;
     size_t diagnosticRows_ = 0;
     static constexpr size_t MAX_DIAGNOSTIC_ROWS = 20000;
     void recordDiagnostic(const char* event, const char* result = "", double value = 0.0,

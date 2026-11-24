@@ -205,6 +205,8 @@ TEST_CASE("Replay diagnostics capture commands, state and visual markers locally
         ++count;
         std::ifstream in(file.path());
         const std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK(contents.find("request_source\tmanual_rewind") != std::string::npos);
+        CHECK(contents.find("effective_lead_in_s\t\t0.000") != std::string::npos);
         CHECK(contents.find("query_replay\tlive") != std::string::npos);
         CHECK(contents.find("toggle_to_replay\tok") != std::string::npos);
         CHECK(contents.find("seek\tok") != std::string::npos);
@@ -214,4 +216,28 @@ TEST_CASE("Replay diagnostics capture commands, state and visual markers locally
         CHECK(contents.find("\tstop\t") != std::string::npos);
     }
     CHECK(count == 1);
+}
+
+TEST_CASE("Replay request source distinguishes automatic, selected and repeat") {
+    FakeReplayReader reader;
+    ReplayManager replay;
+    replay.setReader(&reader);
+    ReplayIncidentEvent automatic;
+    automatic.driverId = 7;
+    automatic.gameTime = 100.0f;
+    replay.queueIncident(automatic);
+    replay.tick(0.1f, GameState{});
+    REQUIRE(replay.getCurrentEvent());
+    CHECK(replay.getCurrentEvent()->origin == ReplayRequestOrigin::AutomaticIncident);
+    // Replace the automatic replay with a manually selected incident.
+    replay.triggerIncidentReplay(8, 95.0f);
+    replay.tick(0.6f, GameState{});
+    REQUIRE(replay.getCurrentEvent());
+    CHECK(replay.getCurrentEvent()->origin == ReplayRequestOrigin::SelectedIncident);
+    replay.repeatLastManualReplay();
+    replay.tick(0.6f, GameState{});
+    REQUIRE(replay.getCurrentEvent());
+    CHECK(replay.getCurrentEvent()->origin == ReplayRequestOrigin::RepeatLast);
+    CHECK(replay.getCurrentEvent()->applyLeadIn);
+    CHECK(replay.getCurrentEvent()->gameTime == doctest::Approx(95.0f));
 }

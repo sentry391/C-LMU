@@ -8,6 +8,18 @@
 #include <locale>
 #include <iomanip>
 
+namespace {
+const char* replayRequestOrigin(ReplayRequestOrigin origin) {
+    switch (origin) {
+        case ReplayRequestOrigin::AutomaticIncident: return "automatic_incident";
+        case ReplayRequestOrigin::SelectedIncident: return "selected_incident";
+        case ReplayRequestOrigin::ManualRewind: return "manual_rewind";
+        case ReplayRequestOrigin::RepeatLast: return "repeat_last";
+    }
+    return "unknown";
+}
+}
+
 ReplayManager::ReplayManager() = default;
 ReplayManager::~ReplayManager() { stopDiagnostics(); }
 
@@ -35,8 +47,10 @@ bool ReplayManager::startDiagnostics(const std::filesystem::path& directory) {
         diagnosticStart_ = diagnosticLastSample_ = DiagnosticClock::now();
         diagnosticMaxFrameMs_ = 0.0;
         diagnosticRows_ = 0;
+        diagnosticSnapshots_ = 0;
         diagnosticStatus_ = "Recording: " + diagnosticPath_;
-        recordDiagnostic("start", "format_v1");
+        recordDiagnostic("start", "format_v2");
+        if (isReplayActive()) recordDiagnostic("request_source", replayRequestOrigin(currentEvent_.origin));
         recordDiagnostic("config_delay_s", "", config_.delaySeconds);
         recordDiagnostic("config_duration_s", "", config_.durationSeconds);
         recordDiagnostic("config_offset_s", "", config_.offsetSeconds);
@@ -119,11 +133,14 @@ void ReplayManager::tick(float deltaTime, const GameState& state) {
     if (diagnosticsActive()) {
         const auto now = DiagnosticClock::now();
         diagnosticMaxFrameMs_ = (std::max)(diagnosticMaxFrameMs_, static_cast<double>(deltaTime) * 1000.0);
+        if (state.gameTime > 0.0f) ++diagnosticSnapshots_;
         if (now - diagnosticLastSample_ >= std::chrono::seconds(1)) {
             // value is the current tick's supplied game time (0 may mean no new snapshot);
             // command_ms carries the maximum frame interval for this sample.
             recordDiagnostic("sample", state.gameTime > 0.0f ? "snapshot_time" : "no_positive_time",
                              state.gameTime, diagnosticMaxFrameMs_);
+            recordDiagnostic("positive_time_snapshots", "", diagnosticSnapshots_);
+            diagnosticSnapshots_ = 0;
             if (reader_) {
                 const auto shmStatus = reader_->getSharedMemoryStatus();
                 recordDiagnostic("shared_memory", shmStatus.c_str());
@@ -396,7 +413,9 @@ void ReplayManager::queueIncident(const ReplayIncidentEvent& event) {
     // important incidents replay first; trimming drops the lowest priority.
     auto it = std::find_if(queue_.begin(), queue_.end(),
         [&](const ReplayIncidentEvent& e) { return e.priority < event.priority; });
-    queue_.insert(it, event);
+    auto queued = event;
+    queued.origin = ReplayRequestOrigin::AutomaticIncident;
+    queue_.insert(it, queued);
     size_t maxQueue = static_cast<size_t>((std::max)(config_.maxQueueSize, 0));
     while (queue_.size() > maxQueue) {
         queue_.pop_back();
@@ -414,6 +433,7 @@ void ReplayManager::triggerManualReplay(float secondsBack, int driverId, int cam
     event.gameTime = (std::max)(0.0f, currentGameTime_ - secondsBack);
     event.driverName = "";
     event.applyLeadIn = false; // exact rewind, never add the incident offset
+    event.origin = ReplayRequestOrigin::ManualRewind;
     lastManualEvent_ = event;
     beginReplay(event);
 }
@@ -424,13 +444,16 @@ void ReplayManager::triggerIncidentReplay(int driverId, float gameTime, int came
     event.cameraId = cameraId;
     event.gameTime = gameTime;
     event.driverName = "";
+    event.origin = ReplayRequestOrigin::SelectedIncident;
     lastManualEvent_ = event;
     beginReplay(event);
 }
 
 void ReplayManager::repeatLastManualReplay() {
     if (lastManualEvent_.driverId < 0) return;
-    beginReplay(lastManualEvent_);
+    auto event = lastManualEvent_;
+    event.origin = ReplayRequestOrigin::RepeatLast;
+    beginReplay(event);
 }
 
 void ReplayManager::abortReplay() {
@@ -470,8 +493,10 @@ void ReplayManager::beginReplay(const ReplayIncidentEvent& event) {
     }
     currentEvent_ = event;
     recordDiagnostic("begin_replay", event.applyLeadIn ? "incident" : "manual");
+    recordDiagnostic("request_source", replayRequestOrigin(event.origin));
     recordDiagnostic("requested_duration_s", "", config_.durationSeconds);
     recordDiagnostic("requested_offset_s", "", config_.offsetSeconds);
+    recordDiagnostic("effective_lead_in_s", "", event.applyLeadIn ? config_.offsetSeconds : 0.0f);
     replayRetryCount_ = 0;
     returnToLiveRetryCount_ = 0;
     startupTimer_ = 0.0f;
