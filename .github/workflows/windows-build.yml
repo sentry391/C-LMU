@@ -20,7 +20,7 @@ jobs:
         uses: microsoft/setup-msbuild@v2
 
       - name: Configure CMake (vendored dependencies, without LMU SDK)
-        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -A x64
 
       - name: Build desktop application, tests and tools
         run: cmake --build build --config Release --parallel 2
