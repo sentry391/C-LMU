@@ -320,26 +320,37 @@ void MainOverlay::renderTimingGrid(const std::vector<DriverInfo>& drivers, int& 
 
     ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.22f, 0.22f, 0.32f, 1.0f));
 
-    if (ImGui::BeginTable("##timingGrid", 18, flags, ImVec2(0, 0))) {
+    const auto any = [&](auto predicate) {
+        return std::any_of(drivers.begin(), drivers.end(), predicate);
+    };
+    const bool showFuel = any([](const DriverInfo& d) { return d.hasFuelPercent || d.fuelPercent > 0; });
+    const bool showVE = any([](const DriverInfo& d) { return d.virtualEnergyPercent.has_value(); });
+    const bool showSpeed = any([](const DriverInfo& d) { return d.hasSpeed || d.speed > 0; });
+    const bool showPits = any([](const DriverInfo& d) { return d.hasPitStops || d.pitStops > 0; });
+    const bool showCar = any([](const DriverInfo& d) { return !d.carName.empty() || !d.team.empty(); });
+    const bool showNumber = any([](const DriverInfo& d) { return !d.carNumber.empty(); });
+    const int layout = (showFuel ? 1 : 0) | (showVE ? 2 : 0) |
+        (showSpeed ? 4 : 0) | (showPits ? 8 : 0) | (showCar ? 16 : 0) | (showNumber ? 32 : 0);
+    const std::string tableId = "##timingGridV2_" + std::to_string(layout);
+    const int columns = 11 + showCar + showPits + showSpeed + showFuel + showVE;
+    if (ImGui::BeginTable(tableId.c_str(), columns, flags, ImVec2(0, 0))) {
         // Column setup
         ImGui::TableSetupColumn("Pos",  ImGuiTableColumnFlags_WidthFixed, T * 4);
         ImGui::TableSetupColumn("Cls",  ImGuiTableColumnFlags_WidthFixed, T * 4);
-        ImGui::TableSetupColumn("#",    ImGuiTableColumnFlags_WidthFixed, T * 4);
+        ImGui::TableSetupColumn(showNumber ? "#" : "ID", ImGuiTableColumnFlags_WidthFixed, T * 5);
         ImGui::TableSetupColumn("T",    ImGuiTableColumnFlags_WidthFixed, T * 3);
         ImGui::TableSetupColumn("A",    ImGuiTableColumnFlags_WidthFixed, T * 3);
         ImGui::TableSetupColumn("Driver", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Car",    ImGuiTableColumnFlags_WidthStretch);
+        if (showCar) ImGui::TableSetupColumn("Car", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("Best",   ImGuiTableColumnFlags_WidthFixed, T * 9);
         ImGui::TableSetupColumn("Last",   ImGuiTableColumnFlags_WidthFixed, T * 9);
         ImGui::TableSetupColumn("Gap",    ImGuiTableColumnFlags_WidthFixed, T * 8);
         ImGui::TableSetupColumn("Int",    ImGuiTableColumnFlags_WidthFixed, T * 8);
         ImGui::TableSetupColumn("Laps",   ImGuiTableColumnFlags_WidthFixed, T * 5);
-        ImGui::TableSetupColumn("Pts",    ImGuiTableColumnFlags_WidthFixed, T * 3);
-        ImGui::TableSetupColumn("Spd",    ImGuiTableColumnFlags_WidthFixed, T * 6);
-        ImGui::TableSetupColumn("G",      ImGuiTableColumnFlags_WidthFixed, T * 3);
-        ImGui::TableSetupColumn("Fuel",   ImGuiTableColumnFlags_WidthFixed, T * 5);
-        ImGui::TableSetupColumn("Batt",   ImGuiTableColumnFlags_WidthFixed, T * 5);
-        ImGui::TableSetupColumn("Tyre",   ImGuiTableColumnFlags_WidthFixed, T * 8);
+        if (showPits) ImGui::TableSetupColumn("Pits", ImGuiTableColumnFlags_WidthFixed, T * 5);
+        if (showSpeed) ImGui::TableSetupColumn("Spd", ImGuiTableColumnFlags_WidthFixed, T * 6);
+        if (showFuel) ImGui::TableSetupColumn("Fuel", ImGuiTableColumnFlags_WidthFixed, T * 6);
+        if (showVE) ImGui::TableSetupColumn("VE", ImGuiTableColumnFlags_WidthFixed, T * 6);
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
 
@@ -393,11 +404,14 @@ void MainOverlay::renderTimingGrid(const std::vector<DriverInfo>& drivers, int& 
             ImGui::TextColored(catColorVec(d.category), "%s", clsLabel);
 
             ImGui::TableNextColumn();
-            // Number
+            // Dorsal is distinct from the internal camera/driver slot.
+            const std::string number = showNumber ?
+                (d.carNumber.empty() ? "N/A" : d.carNumber) : std::to_string(d.id);
             if (d.isFavorite)
-                ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "%d", d.id);
+                ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "%s", number.c_str());
             else
-                ImGui::Text("%d", d.id);
+                ImGui::TextUnformatted(number.c_str());
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Driver slot ID: %d", d.id);
 
             ImGui::TableNextColumn();
             // Target checkbox (T) — multi-select preferred cars for autopilot
@@ -447,10 +461,11 @@ void MainOverlay::renderTimingGrid(const std::vector<DriverInfo>& drivers, int& 
                 ImGui::TextColored(ImVec4(1.0f, 0.2f, 0.2f, 1.0f), "[PIT]");
             }
 
-            ImGui::TableNextColumn();
-            // Car / team (truncated)
-            std::string carStr = d.team.substr(0, 24);
-            ImGui::TextUnformatted(carStr.c_str());
+            if (showCar) {
+                ImGui::TableNextColumn();
+                const auto& car = d.carName.empty() ? d.team : d.carName;
+                ImGui::TextUnformatted(car.empty() ? "N/A" : car.c_str());
+            }
 
             ImGui::TableNextColumn();
             // Best lap
@@ -494,74 +509,25 @@ void MainOverlay::renderTimingGrid(const std::vector<DriverInfo>& drivers, int& 
             // Laps completed
             ImGui::Text("%d", d.lapsCompleted);
 
-            ImGui::TableNextColumn();
-            // Pit stops
-            ImGui::Text("%d", d.pitStops);
-
-            ImGui::TableNextColumn();
-            // Speed
-            if (d.speed > 0)
-                ImGui::Text("%.0f", d.speed);
-            else
-                ImGui::TextUnformatted("-");
-
-            ImGui::TableNextColumn();
-            // Gear
-            if (d.gear < 0)
-                ImGui::Text("R");
-            else if (d.gear == 0)
-                ImGui::Text("N");
-            else
-                ImGui::Text("%ld", d.gear);
-
-            ImGui::TableNextColumn();
-            // Fuel %
-            if (d.fuelPercent > 0)
-                ImGui::Text("%.0f%%", d.fuelPercent);
-            else
-                ImGui::TextUnformatted("-");
-
-            ImGui::TableNextColumn();
-            // Battery %
-            if (d.batteryPercent > 0)
-                ImGui::Text("%.0f%%", d.batteryPercent);
-            else
-                ImGui::TextUnformatted("-");
-
-            ImGui::TableNextColumn();
-            // Tyre compound (short), with live per-wheel detail on hover.
-            {
-                const std::string& comp = d.frontTireCompound;
-                if (comp.empty())
-                    ImGui::TextUnformatted("-");
-                else if (comp.size() <= 4)
-                    ImGui::TextUnformatted(comp.c_str());
-                else
-                    ImGui::Text("%.4s", comp.c_str());
+            if (showPits) {
+                ImGui::TableNextColumn();
+                if (d.hasPitStops || d.pitStops > 0) ImGui::Text("%d", d.pitStops);
+                else ImGui::TextUnformatted("N/A");
             }
-            {
-                const float p0 = d.wheels[0].pressure;
-                if (ImGui::IsItemHovered() && (p0 > 0.0f || d.wheels[1].pressure > 0.0f ||
-                    d.wheels[2].pressure > 0.0f || d.wheels[3].pressure > 0.0f)) {
-                    const char* corners[4] = { "FL", "FR", "RL", "RR" };
-                    ImGui::BeginTooltip();
-                    ImGui::Text("%s / %s",
-                                d.frontTireCompound.empty() ? "-" : d.frontTireCompound.c_str(),
-                                d.rearTireCompound.empty() ? "-" : d.rearTireCompound.c_str());
-                    ImGui::Separator();
-                    for (int i = 0; i < 4; ++i) {
-                        const auto& w = d.wheels[i];
-                        if (w.pressure <= 0.0f) {
-                            ImGui::Text("%s: -", corners[i]);
-                            continue;
-                        }
-                        float degC = (w.temperature[1] > 0.0f) ? (w.temperature[1] - 273.15f) : 0.0f;
-                        ImGui::Text("%s: %.1f kPa  %.1f\xC2\xB0" "C  wear %d%%",
-                                    corners[i], w.pressure, degC,
-                                    static_cast<int>(w.wear * 100.0f));
-                    }
-                    ImGui::EndTooltip();
-                }
+            if (showSpeed) {
+                ImGui::TableNextColumn();
+                if (d.hasSpeed || d.speed > 0) ImGui::Text("%.0f", d.speed);
+                else ImGui::TextUnformatted("N/A");
+            }
+            if (showFuel) {
+                ImGui::TableNextColumn();
+                if (d.hasFuelPercent || d.fuelPercent > 0) ImGui::Text("%.0f%%", d.fuelPercent);
+                else ImGui::TextUnformatted("N/A");
+            }
+            if (showVE) {
+                ImGui::TableNextColumn();
+                if (d.virtualEnergyPercent) ImGui::Text("%.0f%%", *d.virtualEnergyPercent);
+                else ImGui::TextUnformatted("N/A");
             }
         }
         ImGui::EndTable();

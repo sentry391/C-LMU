@@ -8,6 +8,8 @@
 #include <thread>
 #include <charconv>
 #include <stdexcept>
+#include <cmath>
+#include <initializer_list>
 
 static bool httpStatusOk(DWORD code) {
     return code == 200 || code == 204;
@@ -337,11 +339,32 @@ void RESTReader::parseSessionInfo(GameState& state, const std::string& json) {
     }
 }
 
+namespace {
+std::optional<double> timingNumber(const nlohmann::json& j, const char* key) {
+    const auto it = j.find(key);
+    if (it == j.end() || !it->is_number()) return std::nullopt;
+    const double value = it->get<double>();
+    if (!std::isfinite(value)) return std::nullopt;
+    return value;
+}
+std::optional<float> timingPercent(const nlohmann::json& j, const char* key, double scale) {
+    const auto value = timingNumber(j, key);
+    if (!value || *value < 0.0 || *value > 100.0 / scale) return std::nullopt;
+    return static_cast<float>(*value * scale);
+}
+}
+
 DriverInfo RESTReader::parseDriver(const nlohmann::json& j) {
     DriverInfo d;
     d.id = j.value("slotId", j.value("slotID", 0));
     d.name = j.value("driverName", "");
     d.team = j.value("fullTeamName", j.value("vehicleName", ""));
+    if (auto it = j.find("vehicleName"); it != j.end() && it->is_string())
+        d.carName = it->get<std::string>();
+    if (auto it = j.find("carNumber"); it != j.end()) {
+        if (it->is_string()) d.carNumber = it->get<std::string>();
+        else if (it->is_number_integer()) d.carNumber = it->dump();
+    }
     d.carClass = j.value("carClass", "");
     d.category = classifyCategory(d.carClass);
     d.position = j.value("position", 0);
@@ -349,17 +372,44 @@ DriverInfo RESTReader::parseDriver(const nlohmann::json& j) {
     d.bestLapTime = j.value("bestLapTime", 0.0f);
     d.lapsCompleted = j.value("lapsCompleted", 0);
     if (j.contains("carVelocity") && j["carVelocity"].is_object()) {
-        double vel = j["carVelocity"].value("velocity", 0.0);
-        d.speed = static_cast<float>(vel * 3.6);
-    } else {
-        d.speed = j.value("speed", 0.0f);
+        const auto& v = j["carVelocity"];
+        auto vel = timingNumber(v, "velocity");
+        if (!vel || *vel < 0.0) {
+            const auto x = timingNumber(v, "x"), y = timingNumber(v, "y"), z = timingNumber(v, "z");
+            if (x && y && z) vel = std::hypot(*x, *y, *z);
+        }
+        if (vel && *vel >= 0.0 && *vel <= 150.0) {
+            d.speed = static_cast<float>(*vel * 3.6);
+            d.hasSpeed = true;
+        }
+    }
+    if (!d.hasSpeed) {
+        const auto speed = timingNumber(j, "speed");
+        if (speed && *speed >= 0.0 && *speed <= 540.0) {
+            d.speed = static_cast<float>(*speed);
+            d.hasSpeed = true;
+        }
     }
     d.gapLeader = j.value("timeBehindLeader", 0.0f);
     d.gapNext = j.value("timeBehindNext", 0.0f);
     d.sector = 0;
     d.lapDistance = j.value("lapDistance", 0.0f);
-    d.pitStops = j.value("totalPitStops", 0);
-    d.fuelPercent = j.value("fuelPercent", j.value("fuelLevel", 0.0f));
+    for (const char* key : {"pitstops", "totalPitStops"}) {
+        const auto stops = timingNumber(j, key);
+        if (stops && *stops >= 0 && *stops <= 10000 && std::floor(*stops) == *stops) {
+            d.pitStops = static_cast<int>(*stops);
+            d.hasPitStops = true;
+            break;
+        }
+    }
+    auto fuel = timingPercent(j, "fuelFraction", 100.0);
+    if (!fuel) fuel = timingPercent(j, "fuelPercent", 1.0);
+    if (!fuel) fuel = timingPercent(j, "fuelLevel", 1.0); // existing legacy convention
+    if (fuel) {
+        d.fuelPercent = *fuel;
+        d.hasFuelPercent = true;
+    }
+    d.virtualEnergyPercent = timingPercent(j, "veFraction", 100.0);
     d.fuelLiters = j.value("fuelLiters", j.value("currentFuel", 0.0f));
     d.isPitting = j.value("pitting", false);
     d.status = d.isPitting ? DriverStatus::PIT : DriverStatus::RUNNING;

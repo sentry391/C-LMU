@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 #include <vector>
 #include <set>
@@ -136,6 +137,14 @@ struct DriverInfo {
     int sector = 0;
     float lapDistance = 0.0f;
     int pitStops = 0;
+
+    // Standings presentation: keep race number distinct from command slot ID.
+    std::string carNumber;
+    std::string carName;
+    bool hasSpeed = false;
+    bool hasPitStops = false;
+    bool hasFuelPercent = false;
+    std::optional<float> virtualEnergyPercent;
 
     // Extended SHM data
     float fuelLiters = 0.0f;

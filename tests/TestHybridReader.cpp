@@ -122,3 +122,19 @@ TEST_CASE("HybridReader merge - REST-only data is preserved alongside SHM") {
     CHECK(d.batteryPercent == doctest::Approx(78.5f)); // SHM value merged
     CHECK(d.wheels[0].wear == doctest::Approx(0.5f));
 }
+
+TEST_CASE("Hybrid merge preserves explicit REST zero fuel and virtual energy") {
+    GameState rest, shm;
+    auto d = makeDriver(7, "Alice");
+    d.hasFuelPercent = true;
+    d.fuelPercent = 0.0f;
+    d.virtualEnergyPercent = 36.0f;
+    rest.drivers.push_back(d);
+    d.fuelPercent = 70.0f;
+    d.virtualEnergyPercent.reset();
+    shm.drivers.push_back(d);
+    REQUIRE(HybridReader::mergeTelemetry(rest, shm) == 1);
+    CHECK(rest.drivers[0].fuelPercent == 0.0f);
+    REQUIRE(rest.drivers[0].virtualEnergyPercent.has_value());
+    CHECK(*rest.drivers[0].virtualEnergyPercent == 36.0f);
+}

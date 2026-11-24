@@ -26,6 +26,9 @@ public:
     bool supportsReplay() const override { return true; }
     bool setReplayTime(float seconds) override;
 
+    // Public parsing seam for regression tests; no network calls.
+    GameState parseStandings(const std::string& json);
+
     void setPollIntervalMs(int ms) {
         // Explicit clamp (L5): sane bounds, never below 16 ms (frame rate floor)
         // and never above 5 s so the caller cannot accidentally wedge polling.
@@ -48,7 +51,6 @@ private:
     std::string httpGetInternal(const std::string& path);
     bool httpPut(const std::string& path);
     bool httpPost(const std::string& path, const std::string& body);
-    GameState parseStandings(const std::string& json);
     void parseSessionInfo(GameState& state, const std::string& json);
     DriverInfo parseDriver(const nlohmann::json& j);
     Category classifyCategory(const std::string& carClass) const;

@@ -166,7 +166,11 @@ int HybridReader::mergeTelemetry(GameState& primary, const GameState& telemetry)
         if (!s) continue;
 
         // Speed: SHM derives it from telemetry vector (m/s->km/h), prefer it.
-        d.speed = s->speed;
+        if (s->hasSpeed) {
+            d.speed = s->speed;
+            d.hasSpeed = true;
+        }
+        if (d.carName.empty()) d.carName = s->carName;
 
         // Impact / damage.
         d.lastImpactMagnitude = s->lastImpactMagnitude;
@@ -228,14 +232,21 @@ int HybridReader::mergeTelemetry(GameState& primary, const GameState& telemetry)
         d.isPitting = s->isPitting;
         d.status = s->status;
         d.positionClass = s->positionClass;
-        d.pitStops = s->pitStops;
+        if (s->hasPitStops) {
+            d.pitStops = s->pitStops;
+            d.hasPitStops = true;
+        }
         d.position = s->position;
 
         // Fuel appears in both; prefer the live value when SHM has real data,
         // but never erase a valid REST value with a 0/empty SHM field (the
         // overlay must not show a fake "0%" / empty just because the native
         // feed did not publish fuel yet).
-        if (s->fuelPercent > 0.0f) d.fuelPercent = s->fuelPercent;
+        // Prefer explicit REST fractions (including a valid zero); scoring byte is a fallback.
+        if (!d.hasFuelPercent && s->hasFuelPercent) {
+            d.fuelPercent = s->fuelPercent;
+            d.hasFuelPercent = true;
+        }
         if (s->fuelLiters > 0.0f) d.fuelLiters = s->fuelLiters;
         if (s->fuelCapacity > 0.0f) d.fuelCapacity = s->fuelCapacity;
         d.rpm = s->rpm;

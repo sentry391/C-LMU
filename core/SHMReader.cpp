@@ -484,6 +484,7 @@ std::optional<GameState> SHMReader::processSnapshot(const SharedMemoryObjectOut&
         d.id = vsi.mID;
         d.name = vsi.mDriverName;
         d.team = vsi.mVehicleName;
+        d.carName = vsi.mVehicleName;
         d.carClass = vsi.mVehicleClass;
         d.category = classifyCategory(d.carClass);
         d.position = vsi.mPlace;
@@ -502,6 +503,7 @@ std::optional<GameState> SHMReader::processSnapshot(const SharedMemoryObjectOut&
 
         d.isPitting = vsi.mInPits != 0;
         d.pitStops = vsi.mNumPitstops;
+        d.hasPitStops = d.pitStops >= 0;
 
         // Scoring-level official fields used by incident detectors
         d.underYellow = vsi.mUnderYellow != 0;
@@ -515,8 +517,11 @@ std::optional<GameState> SHMReader::processSnapshot(const SharedMemoryObjectOut&
                                vsi.mLocalVel.y * vsi.mLocalVel.y +
                                vsi.mLocalVel.z * vsi.mLocalVel.z);
         d.speed = static_cast<float>(vel * 3.6);
+        d.hasSpeed = std::isfinite(vel) && vel >= 0.0 && vel <= 150.0;
 
         d.fuelPercent = (vsi.mFuelFraction / 255.0f) * 100.0f;
+        // A zero scoring byte may mean unavailable for a remote vehicle.
+        d.hasFuelPercent = vsi.mFuelFraction > 0;
 
         d.status = DriverStatus::RUNNING;
         if (d.isPitting) d.status = DriverStatus::PIT;

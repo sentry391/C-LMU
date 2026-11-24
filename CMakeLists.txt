@@ -194,6 +194,7 @@ set(TEST_SOURCES
     tests/TestMain.cpp
     tests/TestConfigManager.cpp
     tests/TestReplayManager.cpp
+    tests/TestRESTStandings.cpp
     broadcast/ReplayManager.cpp
     core/CameraSystem.cpp
     tests/TestIncidentDetector.cpp
