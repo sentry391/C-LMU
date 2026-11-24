@@ -4,6 +4,7 @@
 #include <vector>
 #include <functional>
 #include <optional>
+#include <chrono>
 
 class ConfigManager;
 class DriverListManager;
@@ -36,6 +37,7 @@ public:
                 float deltaTime,
                 const GameState* gameState = nullptr);
 
+    void resetBroadcastData() { broadcastSnapshotAt_ = {}; }
     void setOnTriggerReplay(std::function<void(int, float, const std::string&)> fn) { onTriggerReplay_ = fn; }
     void setOnFocusDriver(std::function<void(int)> fn) { onFocusDriver_ = fn; }
     void setOnSetAnchored(std::function<void(int)> fn) { onSetAnchored_ = fn; }
@@ -89,6 +91,11 @@ private:
     CachedSessionInfo cachedSession_;
     std::string lastSession_;
 
+    std::chrono::steady_clock::time_point broadcastSnapshotAt_{};
+    void renderBroadcastOverlays(int targetDriverId, const GameState* gameState);
+    void renderBroadcastSession(bool& enabled);
+    void renderBroadcastStandings(bool& enabled);
+    void renderBroadcastDriver(bool& enabled, bool autonomous);
     void renderAutopilotStats();
     void renderCustomWeights(AutopilotWeights& weights);
     void renderClassFilters();

@@ -35,6 +35,12 @@ struct AppConfig {
     } websocket;
     ReplayConfig replay;
     struct {
+        bool session = false;
+        bool standings = false;
+        bool focusedDriver = false;
+        bool autonomousOnly = true;
+    } broadcastOverlays;
+    struct {
         bool showDrivers = true;
         bool showIncidents = true;
         bool showCamera = true;

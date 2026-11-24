@@ -66,3 +66,24 @@ TEST_CASE("ConfigManager does not mark a failed save as clean") {
 
     std::filesystem::remove_all(missingParent);
 }
+
+
+TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
+    const auto path = makeConfigTestPath();
+    ConfigManager source(path.string());
+    CHECK_FALSE(source.get().broadcastOverlays.session);
+    CHECK_FALSE(source.get().broadcastOverlays.standings);
+    CHECK_FALSE(source.get().broadcastOverlays.focusedDriver);
+    CHECK(source.get().broadcastOverlays.autonomousOnly);
+    source.get().broadcastOverlays.session = true;
+    source.get().broadcastOverlays.focusedDriver = true;
+    source.get().broadcastOverlays.autonomousOnly = false;
+    REQUIRE(source.save());
+    ConfigManager loaded(path.string());
+    REQUIRE(loaded.load());
+    CHECK(loaded.get().broadcastOverlays.session);
+    CHECK_FALSE(loaded.get().broadcastOverlays.standings);
+    CHECK(loaded.get().broadcastOverlays.focusedDriver);
+    CHECK_FALSE(loaded.get().broadcastOverlays.autonomousOnly);
+    std::filesystem::remove(path);
+}

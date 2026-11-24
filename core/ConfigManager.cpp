@@ -160,6 +160,12 @@ nlohmann::json ConfigManager::toJson() const {
     j["ui"]["show_camera"] = config_.ui.showCamera;
     j["ui"]["show_autopilot"] = config_.ui.showAutopilot;
     j["ui"]["show_replay"] = config_.ui.showReplay;
+    j["broadcast_overlays"] = {
+        {"session", config_.broadcastOverlays.session},
+        {"standings", config_.broadcastOverlays.standings},
+        {"focused_driver", config_.broadcastOverlays.focusedDriver},
+        {"autonomous_only", config_.broadcastOverlays.autonomousOnly}
+    };
 
     return j;
 }
@@ -268,6 +274,14 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
         if (r.contains("max_replay_depth")) config_.replay.maxReplayDepth = r["max_replay_depth"];
     }
 
+    if (j.contains("broadcast_overlays")) {
+        const auto& o = j["broadcast_overlays"];
+        if (!o.is_object()) throw std::runtime_error("broadcast_overlays must be an object");
+        if (o.contains("session")) config_.broadcastOverlays.session = o["session"];
+        if (o.contains("standings")) config_.broadcastOverlays.standings = o["standings"];
+        if (o.contains("focused_driver")) config_.broadcastOverlays.focusedDriver = o["focused_driver"];
+        if (o.contains("autonomous_only")) config_.broadcastOverlays.autonomousOnly = o["autonomous_only"];
+    }
     if (j.contains("ui")) {
         const auto& u = j["ui"];
         if (!u.is_object()) throw std::runtime_error("\"ui\" must be an object");

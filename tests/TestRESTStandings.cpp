@@ -1,3 +1,4 @@
+#include "ui/BroadcastOverlayModel.h"
 #include <doctest/doctest.h>
 #include "core/RESTReader.h"
 
@@ -81,4 +82,32 @@ TEST_CASE("Timing gaps sort seconds ahead of lap deficits, unknown last") {
     CHECK(d[0].id==1); CHECK(d[1].id==2); CHECK(d[2].id==3); CHECK(d[3].id==4);
     standings::sort(d,standings::Column::Gap,false,true);
     CHECK(d[0].id==3); CHECK(d[1].id==2); CHECK(d[2].id==1); CHECK(d[3].id==4);
+}
+
+
+TEST_CASE("Broadcast overlay visibility excludes replay and stale data") {
+    using broadcast_overlay::visible;
+    CHECK(visible(true,true,true,false,true));
+    CHECK_FALSE(visible(false,true,true,false,true));
+    CHECK_FALSE(visible(true,true,false,false,true));
+    CHECK(visible(true,false,false,false,true));
+    CHECK_FALSE(visible(true,false,true,true,true));
+    CHECK_FALSE(visible(true,false,true,false,false));
+}
+TEST_CASE("Broadcast leaders sort classified drivers and never invent gaps") {
+    std::vector<DriverInfo> rows(7);
+    for (int i=0;i<7;++i) {
+        rows[i].id=i+1; rows[i].position=7-i; rows[i].name="Driver";
+    }
+    rows[0].position=0;
+    auto leaders=broadcast_overlay::leaders(rows);
+    REQUIRE(leaders.size()==5);
+    CHECK(leaders.front().position==1);
+    CHECK(leaders.back().position==5);
+    CHECK(broadcast_overlay::leaderGap(leaders.front())=="LEADER");
+    CHECK(broadcast_overlay::leaderGap(leaders[1]).empty());
+    leaders[1].lapsBehindLeader=2;
+    CHECK(broadcast_overlay::leaderGap(leaders[1])=="+2L");
+    CHECK(broadcast_overlay::remaining(3661)=="01:01:01");
+    CHECK(broadcast_overlay::remaining(0).empty());
 }

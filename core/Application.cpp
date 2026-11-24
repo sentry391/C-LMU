@@ -508,6 +508,18 @@ void Application::mainLoop() {
                 ImGui::MenuItem("Replay", nullptr, &showReplay_);
                 ImGui::EndMenu();
             }
+            if (ImGui::BeginMenu("Overlays")) {
+                auto& o = cfg.broadcastOverlays;
+                ImGui::MenuItem("Race status", nullptr, &o.session);
+                ImGui::MenuItem("Top five", nullptr, &o.standings);
+                ImGui::MenuItem("Focused driver", nullptr, &o.focusedDriver);
+                ImGui::Separator();
+                ImGui::MenuItem("Autonomous mode only", nullptr, &o.autonomousOnly);
+                if (ImGui::MenuItem("Enable all")) o.session = o.standings = o.focusedDriver = true;
+                if (ImGui::MenuItem("Disable all")) o.session = o.standings = o.focusedDriver = false;
+                ImGui::TextDisabled("Hidden during managed replays / stale data");
+                ImGui::EndMenu();
+            }
             if (ImGui::BeginMenu("Connection")) {
                 ImGui::Text("Source: %s", reader_->getSourceName().c_str());
                 ImGui::Text("Status: %s", reader_->isConnected() ? "Connected" : "Disconnected");
@@ -572,6 +584,7 @@ void Application::mainLoop() {
 }
 
 void Application::handleReconnect() {
+    mainOverlay_.resetBroadcastData();
     configManager_.saveIfDirty();
     reader_->disconnect();
     reader_ = ReaderFactory::create(configManager_.get());

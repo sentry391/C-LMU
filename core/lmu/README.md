@@ -45,3 +45,15 @@ During a stale feed the last UI view is retained and driver commands
 are withheld. To deliberately use REST classification
 without native detection, set data_source to "rest_only" and restart.
 This avoids silently switching the ID namespace mid-session.
+
+
+### Optional broadcast graphics
+
+Use the Overlays menu to enable Race status, Top five and Focused driver
+individually, or all at once. All are off by default; Autonomous mode only
+is on by default. Uncheck it for manual operation. The windows are detached,
+movable and resizable; positions are stored by ImGui, visibility by config.json.
+They are opaque native windows, suitable for testing window capture, not
+transparent in-game injected graphics. Live panels disappear during managed
+replays and when race snapshots stop for more than two seconds. No command
+or acquisition behavior is changed. Missing optional data are omitted.

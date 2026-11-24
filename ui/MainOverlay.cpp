@@ -1,4 +1,5 @@
 #include "MainOverlay.h"
+#include "BroadcastOverlayModel.h"
 #include "core/Standings.h"
 #include "core/ConfigManager.h"
 #include "core/CameraSystem.h"
@@ -102,6 +103,7 @@ void MainOverlay::render(bool& showDrivers, bool& showIncidents,
     }
 
     ImGui::End();
+    renderBroadcastOverlays(targetDriverId, gameState);
 }
 
 void MainOverlay::renderDriversWindow(int& highlightedDriverId, const GameState* gameState) {
@@ -976,4 +978,131 @@ void MainOverlay::renderAutopilotStats() {
             ImGui::Text("Mode: %s", driverAutopilot_->getModeName());
         }
     }
+}
+
+
+// Broadcast panels are independent, opt-in, and never issue control commands.
+// Keep a stable native window title and a visible title bar for positioning.
+namespace {
+bool beginBroadcastPanel(const char* title, bool& enabled, ImVec2 offset, ImVec2 size) {
+    const auto* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + offset.x, vp->Pos.y + offset.y), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
+    ImGuiWindowClass wc;
+    wc.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge;
+    ImGui::SetNextWindowClass(&wc);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.055f,0.07f,0.09f,1.0f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBg, ImVec4(0.10f,0.13f,0.16f,1.0f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.10f,0.13f,0.16f,1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14,12));
+    return ImGui::Begin(title, &enabled, ImGuiWindowFlags_NoDocking |
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing);
+}
+void endBroadcastPanel() {
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(3);
+}
+const ImVec4 accent(0.35f,0.90f,0.83f,1.0f);
+}
+
+void MainOverlay::renderBroadcastOverlays(int targetDriverId, const GameState* gameState) {
+    auto& o = config_->get().broadcastOverlays;
+    const bool replay = replayManager_ && replayManager_->isReplayActive();
+    const auto now = std::chrono::steady_clock::now();
+    // Do not carry a cached replay snapshot into the live graphics.
+    if (replay) resetBroadcastData();
+    else if (gameState) broadcastSnapshotAt_ = now;
+    const bool fresh = broadcastSnapshotAt_ != std::chrono::steady_clock::time_point{} &&
+        now - broadcastSnapshotAt_ <= std::chrono::seconds(2);
+    const bool autonomous = config_->get().driverAutopilotEnabled &&
+        driverAutopilot_ && driverAutopilot_->isEnabled() && targetDriverId < 0 &&
+        (!anchoredCar_ || !anchoredCar_->isAnchored());
+    auto allowed = [&](bool enabled) {
+        return broadcast_overlay::visible(enabled, o.autonomousOnly, autonomous, replay, fresh);
+    };
+    if (allowed(o.session)) renderBroadcastSession(o.session);
+    if (allowed(o.standings)) renderBroadcastStandings(o.standings);
+    if (allowed(o.focusedDriver)) renderBroadcastDriver(o.focusedDriver, autonomous);
+}
+
+void MainOverlay::renderBroadcastSession(bool& enabled) {
+    const auto& s = cachedSession_;
+    if (beginBroadcastPanel("C-LMU | Race status", enabled, ImVec2(25,65), ImVec2(310,152))) {
+        ImGui::TextColored(accent, "RACE STATUS");
+        ImGui::Separator();
+        if (!s.trackName.empty()) ImGui::TextWrapped("%s", s.trackName.c_str());
+        if (!s.session.empty()) ImGui::TextUnformatted(s.session.c_str());
+        const char* flag = nullptr;
+        ImVec4 flagColor = accent;
+        if (s.gamePhase == 8) { flag = "SESSION FINISHED"; flagColor = ImVec4(1,1,1,1); }
+        else if (s.gamePhase == 6 || s.isFullCourseYellow || s.isSafetyCar) {
+            flag = "FCY / SAFETY CAR"; flagColor = ImVec4(1,0.78f,0.22f,1);
+        } else if (s.isYellowFlag) {
+            flag = "YELLOW FLAG"; flagColor = ImVec4(1,0.78f,0.22f,1);
+        } else if (s.gamePhase == 5) flag = "GREEN FLAG";
+        else if (s.gamePhase == 9) flag = "PAUSED";
+        else if (s.gamePhase == 7) flag = "SESSION STOPPED";
+        if (flag) ImGui::TextColored(flagColor, "%s", flag);
+        const auto timer = broadcast_overlay::remaining(s.sessionTimeRemaining);
+        if (!timer.empty()) ImGui::Text("TIME LEFT  %s", timer.c_str());
+    }
+    endBroadcastPanel();
+}
+
+void MainOverlay::renderBroadcastStandings(bool& enabled) {
+    auto rows = broadcast_overlay::leaders(driverList_->getAll());
+    if (rows.empty()) return;
+    if (beginBroadcastPanel("C-LMU | Top five", enabled, ImVec2(25,240), ImVec2(365,230))) {
+        ImGui::TextColored(accent, "OVERALL  /  TOP %d", static_cast<int>(rows.size()));
+        ImGui::Separator();
+        if (ImGui::BeginTable("##broadcastTop", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("P", ImGuiTableColumnFlags_WidthFixed, 29);
+            ImGui::TableSetupColumn("DRIVER", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("GAP", ImGuiTableColumnFlags_WidthFixed, 78);
+            for (const auto& d : rows) {
+                ImGui::TableNextRow(ImGuiTableRowFlags_None, 27);
+                ImGui::TableSetColumnIndex(0);
+                ImGui::Text("%02d", d.position);
+                ImGui::TableSetColumnIndex(1);
+                ImGui::TextColored(catColorVec(d.category), "%s", d.name.c_str());
+                ImGui::TableSetColumnIndex(2);
+                const auto gap = broadcast_overlay::leaderGap(d);
+                if (!gap.empty()) ImGui::TextUnformatted(gap.c_str());
+            }
+            ImGui::EndTable();
+        }
+    }
+    endBroadcastPanel();
+}
+
+void MainOverlay::renderBroadcastDriver(bool& enabled, bool autonomous) {
+    // Use the last successful camera selection, not just an intended target.
+    if (!camSystem_) return;
+    const int id = camSystem_->getCurrentDriverId();
+    if (id < 0 || (autonomous && id != driverAutopilot_->getCurrentDriverId())) return;
+    const auto driver = driverList_->getById(id);
+    if (!driver || driver->name.empty()) return;
+    const auto& d = *driver;
+    if (beginBroadcastPanel("C-LMU | Focused driver", enabled, ImVec2(410,65), ImVec2(365,180))) {
+        ImGui::TextColored(accent, "ON CAMERA");
+        ImGui::Separator();
+        if (!d.carNumber.empty()) {
+            ImGui::TextColored(catColorVec(d.category), "#%s", d.carNumber.c_str());
+            ImGui::SameLine();
+        }
+        ImGui::TextWrapped("%s", d.name.c_str());
+        if (d.position > 0) ImGui::Text("P%d", d.position);
+        if (d.category != Category::UNKNOWN) {
+            if (d.position > 0) ImGui::SameLine();
+            if (d.positionClass > 0)
+                ImGui::TextColored(catColorVec(d.category), "%s P%d", Theme::categoryName(d.category), d.positionClass);
+            else ImGui::TextColored(catColorVec(d.category), "%s", Theme::categoryName(d.category));
+        }
+        if (std::isfinite(d.lastLapTime) && d.lastLapTime > 0 && d.lastLapTime < 86400)
+            ImGui::Text("LAST LAP  %s", formatTime(d.lastLapTime).c_str());
+        if (std::isfinite(d.bestLapTime) && d.bestLapTime > 0 && d.bestLapTime < 86400)
+            ImGui::Text("BEST LAP  %s", formatTime(d.bestLapTime).c_str());
+    }
+    endBroadcastPanel();
 }
