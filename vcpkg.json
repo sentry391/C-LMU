@@ -6,6 +6,5 @@
     "nlohmann-json",
     "imgui[dx11-binding,win32-binding]",
     "doctest"
-  ],
-  "builtin-baseline": "2024-01-15"
+  ]
 }
