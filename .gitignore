@@ -1,0 +1,22 @@
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.VC.db
+*.VC.VC.opendb
+
+# Build output (CMake / MSBuild)
+build/
+cmake-build-*/
+bin/
+obj/
+out/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# Generated diagnostics and local UI state
+*.log
+incident_diag.txt
+imgui.ini
