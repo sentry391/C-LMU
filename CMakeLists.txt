@@ -115,7 +115,7 @@ endif()
 
 # imgui
 if(imgui_FOUND)
-    target_link_libraries(${PROJECT_NAME} PRIVATE imgui::imgui imgui::backends)
+    target_link_libraries(${PROJECT_NAME} PRIVATE imgui::imgui)
 else()
     target_include_directories(${PROJECT_NAME} PRIVATE
         ${IMGUI_DIR}
