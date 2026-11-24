@@ -6,6 +6,7 @@
 #include <vector>
 #include <thread>
 #include <charconv>
+#include <chrono>
 
 WebSocketReader::WebSocketReader(const std::string& url) : url_(url) {
     parseUrl();
@@ -124,9 +125,9 @@ bool WebSocketReader::connectInternal() {
 }
 
 bool WebSocketReader::connect() {
-    if (!connectInternal()) return false;
-
+    if (receiveThread_.joinable()) return connected_.load();
     shutdown_ = false;
+    if (!connectInternal()) return false;
     receiveThread_ = std::thread(&WebSocketReader::receiveLoop, this);
     return true;
 }
@@ -172,6 +173,7 @@ std::string WebSocketReader::getSourceName() const {
 
 std::optional<GameState> WebSocketReader::poll() {
     std::lock_guard<std::mutex> lock(stateMutex_);
+    if (!connected_ || shutdown_) return std::nullopt;
     return latestState_;
 }
 
@@ -187,11 +189,19 @@ void WebSocketReader::receiveLoop() {
     bool discardMessage = false;
     constexpr size_t MAX_MESSAGE_SIZE = 4 * 1024 * 1024;
     int reconnectDelay = 1000;
+    // Check shutdown during backoff instead of blocking disconnect for 30 seconds.
+    const auto waitForReconnect = [this](int delay) {
+        for (int remaining = delay; remaining > 0 && !shutdown_;) {
+            const int slice = std::min(remaining, 50);
+            std::this_thread::sleep_for(std::chrono::milliseconds(slice));
+            remaining -= slice;
+        }
+    };
 
     while (!shutdown_) {
         if (!connected_) {
             if (!connectInternal()) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(reconnectDelay));
+                waitForReconnect(reconnectDelay);
                 reconnectDelay = std::min(reconnectDelay * 2, 30000);
                 continue;
             }
@@ -222,7 +232,7 @@ void WebSocketReader::receiveLoop() {
                 hSession_ = nullptr;
             }
             if (shutdown_) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(reconnectDelay));
+            waitForReconnect(reconnectDelay);
             reconnectDelay = std::min(reconnectDelay * 2, 30000);
             continue;
         }
