@@ -46,3 +46,25 @@ jobs:
             build/Release/fonts/
             build/Release/INCIDENT_DETECTION_REPORT.md
             THIRD_PARTY_LICENSES/pyLMUSharedMemory.txt
+
+      - name: Assemble community distribution (v1.0.0)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dest = Join-Path $PWD "dist/C-LMU-v1.0.0-Windows-x64"
+          New-Item -ItemType Directory -Force -Path "$dest/fonts", "$dest/THIRD_PARTY_LICENSES" | Out-Null
+          Copy-Item "build/Release/LMUBroadcast.exe" "$dest/"
+          Copy-Item "manifest.md", "README.md", "GUIA_USUARIO.md", "RELEASE_NOTES_1.0.0.md" "$dest/"
+          Copy-Item "fonts/BarlowCondensed-Bold.ttf" "$dest/fonts/"
+          Copy-Item "THIRD_PARTY_LICENSES/*.txt" "$dest/THIRD_PARTY_LICENSES/"
+          $exe = Join-Path $dest "LMUBroadcast.exe"
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  LMUBroadcast.exe" | Set-Content "$dest/SHA256.txt" -Encoding ascii
+          "C-LMU 1.0.0`nCommit: $env:GITHUB_SHA" | Set-Content "$dest/VERSION.txt" -Encoding utf8
+
+      - name: Upload community distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: C-LMU-v1.0.0-Windows-x64
+          if-no-files-found: error
+          path: dist/C-LMU-v1.0.0-Windows-x64/
