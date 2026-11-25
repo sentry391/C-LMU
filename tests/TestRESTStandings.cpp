@@ -244,3 +244,15 @@ TEST_CASE("Broadcast session boundary invalidates pending graphics") {
     CHECK(sessionChanged("Spa","Practice",119,s));
     s.gameTime=-1;CHECK(sessionChanged("Spa","Race",0,s));
 }
+
+
+TEST_CASE("On Camera scale and independent opacity are bounded") {
+    using namespace broadcast_overlay;
+    CHECK(cameraScale(100)==doctest::Approx(1.0f));
+    CHECK(cameraScale(1)==doctest::Approx(0.7f));
+    CHECK(cameraScale(250)==doctest::Approx(1.5f));
+    CHECK(cameraOpacity(-1,37)==37);
+    CHECK(cameraOpacity(0,100)==0);
+    CHECK(cameraOpacity(60,37)==60);
+    CHECK(cameraOpacity(150,37)==100);
+}

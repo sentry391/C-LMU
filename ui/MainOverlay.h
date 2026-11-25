@@ -42,6 +42,8 @@ public:
 
     void resetBroadcastData() { broadcastSnapshotAt_ = {}; fastestTracker_.reset(); fastestGraphic_.reset(); broadcastTrack_.clear(); broadcastSession_.clear(); broadcastGameTime_ = 0; }
     void resetBroadcastLayout() { broadcastResetMask_ = 0x7F; }
+    void resetOnCameraLayout() { broadcastResetMask_ |= 4; }
+    void setBroadcastDisplayFont(ImFont* font) { broadcastDisplayFont_ = font; }
     void setOnTriggerReplay(std::function<void(int, float, const std::string&)> fn) { onTriggerReplay_ = fn; }
     void setOnFocusDriver(std::function<void(int)> fn) { onFocusDriver_ = fn; }
     void setOnSetAnchored(std::function<void(int)> fn) { onSetAnchored_ = fn; }
@@ -100,7 +102,8 @@ private:
     float broadcastGameTime_ = 0;
     void renderBroadcastOverlays(int targetDriverId, const GameState* gameState);
     unsigned broadcastResetMask_ = 0;
-    float broadcastBackgroundAlpha() const;
+    ImFont* broadcastDisplayFont_ = nullptr;
+    float broadcastBackgroundAlpha(unsigned bit = 0) const;
     bool beginBroadcastPanel(const char* title, bool& enabled, unsigned bit, ImVec2 offset, ImVec2 size);
     broadcast_overlay::FastestTracker fastestTracker_;
     std::optional<broadcast_overlay::FastestGraphic> fastestGraphic_;

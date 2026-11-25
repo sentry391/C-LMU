@@ -240,6 +240,11 @@ void Application::initImGui() {
     if (!fntBarlowBold16) fntBarlowBold16 = defaultFont;
 
     io.FontDefault = fntBarlowBold16;
+    // Render large broadcast text from a high-resolution atlas rather than
+    // enlarging the 16px control-panel font. Atlas owns this font's data.
+    ImFontConfig broadcastFontCfg;
+    auto* broadcastFont=loadFont("fonts/BarlowCondensed-Bold.ttf",64.0f,&broadcastFontCfg);
+    mainOverlay_.setBroadcastDisplayFont(broadcastFont ? broadcastFont : fntBarlowBold16);
 
     ImGui_ImplWin32_Init(hwnd_);
     ImGui_ImplDX11_Init(pd3dDevice_, pd3dDeviceContext_);
@@ -524,7 +529,25 @@ void Application::mainLoop() {
                         if (ImGui::MenuItem(modes[i], nullptr, o.towerMode == i)) o.towerMode = i;
                     ImGui::EndMenu();
                 }
-                ImGui::MenuItem("Focused driver", nullptr, &o.focusedDriver);
+                ImGui::MenuItem("On Camera", nullptr, &o.focusedDriver);
+                if (ImGui::BeginMenu("On Camera settings")) {
+                    ImGui::SetNextItemWidth(190.0f);
+                    ImGui::SliderInt("Scale", &o.onCameraScale, 70, 150, "%d%%");
+                    if (ImGui::IsItemDeactivatedAfterEdit()) configManager_.saveIfDirty();
+                    bool inherit=o.onCameraOpacity<0;
+                    if (ImGui::Checkbox("Use global opacity", &inherit)) {
+                        o.onCameraOpacity=inherit ? -1 : o.backgroundOpacity;
+                        configManager_.saveIfDirty();
+                    }
+                    if (!inherit) {
+                        ImGui::SetNextItemWidth(190.0f);
+                        ImGui::SliderInt("Background opacity##camera", &o.onCameraOpacity, 0, 100, "%d%%");
+                        if (ImGui::IsItemDeactivatedAfterEdit()) configManager_.saveIfDirty();
+                    }
+                    if (ImGui::MenuItem("Reset On Camera position")) mainOverlay_.resetOnCameraLayout();
+                    ImGui::TextDisabled("Edit layout to move; scale sets bar size");
+                    ImGui::EndMenu();
+                }
                 ImGui::MenuItem("Live / Replay", nullptr, &o.airStatus);
                 ImGui::Separator();
                 ImGui::MenuItem("Battle for position", nullptr, &o.battleGraphic);

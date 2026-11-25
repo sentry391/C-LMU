@@ -172,7 +172,9 @@ nlohmann::json ConfigManager::toJson() const {
         {"autonomous_only", config_.broadcastOverlays.autonomousOnly},
         {"edit_layout", config_.broadcastOverlays.editLayout},
         {"always_on_top", config_.broadcastOverlays.alwaysOnTop},
-        {"background_opacity", config_.broadcastOverlays.backgroundOpacity}
+        {"background_opacity", config_.broadcastOverlays.backgroundOpacity},
+        {"on_camera_scale", config_.broadcastOverlays.onCameraScale},
+        {"on_camera_opacity", config_.broadcastOverlays.onCameraOpacity}
     };
 
     return j;
@@ -299,6 +301,14 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
         if (o.contains("autonomous_only")) config_.broadcastOverlays.autonomousOnly = o["autonomous_only"];
         if (o.contains("edit_layout")) config_.broadcastOverlays.editLayout = o["edit_layout"];
         if (o.contains("always_on_top")) config_.broadcastOverlays.alwaysOnTop = o["always_on_top"];
+        if (o.contains("on_camera_scale") && o["on_camera_scale"].is_number_integer()) {
+            const int scale = o["on_camera_scale"].get<int>();
+            config_.broadcastOverlays.onCameraScale = scale >= 70 && scale <= 150 ? scale : 100;
+        }
+        if (o.contains("on_camera_opacity") && o["on_camera_opacity"].is_number_integer()) {
+            const int opacity = o["on_camera_opacity"].get<int>();
+            config_.broadcastOverlays.onCameraOpacity = opacity >= -1 && opacity <= 100 ? opacity : -1;
+        }
         if (o.contains("background_opacity")) {
             const int opacity = o["background_opacity"].get<int>();
             config_.broadcastOverlays.backgroundOpacity = opacity >= 0 && opacity <= 100 ? opacity : 100;

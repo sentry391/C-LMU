@@ -4,6 +4,17 @@
 #include <cstdio>
 
 namespace broadcast_overlay {
+// Logical pixels before monitor DPI scaling; the bar uses a fixed aspect
+// ratio, independent of the legacy saved window dimensions.
+inline float cameraScale(int percent) {
+    return static_cast<float>(std::clamp(percent,70,150))/100.0f;
+}
+inline int cameraOpacity(int own,int global) {
+    return std::clamp(own<0?global:own,0,100);
+}
+inline constexpr float CameraBarWidth=1100.0f;
+inline constexpr float CameraBarHeight=120.0f;
+
 // Only the managed replay state machine is authoritative here. SEEKING
 // starts after confirmed activation; COOLDOWN follows confirmed return.
 enum class AirStatus { Hidden, Live, Replay, Transition, Preview };

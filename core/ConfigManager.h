@@ -47,6 +47,8 @@ struct AppConfig {
         bool editLayout = false;
         bool alwaysOnTop = true;
         int backgroundOpacity = 100; // percent, live background alpha
+        int onCameraScale = 100; // 70-150 percent
+        int onCameraOpacity = -1; // -1 inherits the global background opacity
     } broadcastOverlays;
     struct {
         bool showDrivers = true;

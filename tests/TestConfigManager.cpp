@@ -80,6 +80,8 @@ TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
     CHECK_FALSE(source.get().broadcastOverlays.editLayout);
     CHECK(source.get().broadcastOverlays.alwaysOnTop);
     CHECK(source.get().broadcastOverlays.backgroundOpacity == 100);
+    CHECK(source.get().broadcastOverlays.onCameraScale == 100);
+    CHECK(source.get().broadcastOverlays.onCameraOpacity == -1);
     source.get().broadcastOverlays.session = true;
     source.get().broadcastOverlays.focusedDriver = true;
     source.get().broadcastOverlays.airStatus = true;
@@ -88,6 +90,8 @@ TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
     source.get().broadcastOverlays.editLayout = true;
     source.get().broadcastOverlays.alwaysOnTop = false;
     source.get().broadcastOverlays.backgroundOpacity = 37;
+    source.get().broadcastOverlays.onCameraScale = 125;
+    source.get().broadcastOverlays.onCameraOpacity = 0;
     REQUIRE(source.save());
     ConfigManager loaded(path.string());
     REQUIRE(loaded.load());
@@ -100,6 +104,8 @@ TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
     CHECK(loaded.get().broadcastOverlays.editLayout);
     CHECK_FALSE(loaded.get().broadcastOverlays.alwaysOnTop);
     CHECK(loaded.get().broadcastOverlays.backgroundOpacity == 37);
+    CHECK(loaded.get().broadcastOverlays.onCameraScale == 125);
+    CHECK(loaded.get().broadcastOverlays.onCameraOpacity == 0);
     std::filesystem::remove(path);
 }
 
@@ -127,5 +133,18 @@ TEST_CASE("Broadcast opacity falls back to opaque for out of range configuration
     ConfigManager loaded(path.string());
     REQUIRE(loaded.load());
     CHECK(loaded.get().broadcastOverlays.backgroundOpacity==100);
+    std::filesystem::remove(path);
+}
+
+
+TEST_CASE("Invalid On Camera settings restore safe defaults") {
+    const auto path=makeConfigTestPath();
+    ConfigManager source(path.string());
+    source.get().broadcastOverlays.onCameraScale=250;
+    source.get().broadcastOverlays.onCameraOpacity=-5;
+    REQUIRE(source.save());
+    ConfigManager loaded(path.string()); REQUIRE(loaded.load());
+    CHECK(loaded.get().broadcastOverlays.onCameraScale==100);
+    CHECK(loaded.get().broadcastOverlays.onCameraOpacity==-1);
     std::filesystem::remove(path);
 }

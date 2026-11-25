@@ -145,3 +145,19 @@ unchanged. A further single-car accident while the same car has not
 recovered is intentionally not replayed automatically. Diagnostic event
 auto_replay_suppressed / unrecovered_episode records the suppressed driver
 ID in the value column (other columns describe the replay manager context).
+
+
+### On Camera lower third
+
+The focused-driver graphic is now a horizontal 1100 x 120 logical-pixel
+bar at 100% scale, with a large number/name and two rows of metrics.
+Its native window title (C-LMU | Focused driver) and existing position
+are retained. Legacy portrait dimensions are replaced by the new size;
+Reset On Camera position centers it near the bottom of the main monitor.
+Edit layout allows free positioning; On Camera settings provides live
+70–150% scale and an optional independent 0–100% background opacity
+(inherit global by default). Both values are persisted. Edit layout
+remains opaque and displays a clearly labelled placeholder when offline.
+The font uses the existing Barlow Condensed Bold asset in a high-resolution
+atlas. No changes to telemetry sources, camera commands, autonomous
+selection, replay visibility or event handling.

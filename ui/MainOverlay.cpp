@@ -1003,9 +1003,10 @@ void layoutPlaceholder(const char* title) {
 }
 }
 
-float MainOverlay::broadcastBackgroundAlpha() const {
+float MainOverlay::broadcastBackgroundAlpha(unsigned bit) const {
     if (config_->get().broadcastOverlays.editLayout) return 1.0f;
-    const int opacity=config_->get().broadcastOverlays.backgroundOpacity;
+    const auto& o=config_->get().broadcastOverlays;
+    const int opacity=bit==4 ? broadcast_overlay::cameraOpacity(o.onCameraOpacity,o.backgroundOpacity) : o.backgroundOpacity;
     return static_cast<float>(std::clamp(opacity,0,100))/100.0f;
 }
 
@@ -1017,9 +1018,11 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     const bool reset = (broadcastResetMask_ & bit) != 0;
     const auto cond = reset ? ImGuiCond_Always : ImGuiCond_FirstUseEver;
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + offset.x, vp->WorkPos.y + offset.y), cond);
-    ImGui::SetNextWindowSize(size, cond);
+    // On Camera has a fixed aspect ratio controlled by its live scale;
+    // override old portrait dimensions without changing the saved position.
+    ImGui::SetNextWindowSize(size, bit==4 ? ImGuiCond_Always : cond);
     broadcastResetMask_ &= ~bit;
-    ImGui::SetNextWindowSizeConstraints(size, ImVec2((std::max)(1800.0f,size.x),(std::max)(1400.0f,size.y)));
+    ImGui::SetNextWindowSizeConstraints(size, bit==4 ? size : ImVec2((std::max)(1800.0f,size.x),(std::max)(1400.0f,size.y)));
     ImGuiWindowClass wc;
     wc.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge |
         ImGuiViewportFlags_NoFocusOnAppearing;
@@ -1041,6 +1044,7 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14,12));
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoDocking |
         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing;
+    if (bit==4) flags |= ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
     if (!editing) flags |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
         ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus;
@@ -1053,7 +1057,7 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     if (visible && !editing) {
         auto bg=BroadcastTheme::panel;
         const bool fallback=ImGui_ImplDX11_GetCompositionStatus(ImGui::GetWindowViewport()) < 0;
-        bg.w=fallback ? 1.0f : broadcastBackgroundAlpha();
+        bg.w=fallback ? 1.0f : broadcastBackgroundAlpha(bit);
         const auto p=ImGui::GetWindowPos();
         const auto size=ImGui::GetWindowSize();
         const ImVec2 end(p.x+size.x,p.y+size.y);
@@ -1228,59 +1232,123 @@ void MainOverlay::renderBroadcastStandings(bool& enabled, bool liveData) {
 }
 
 void MainOverlay::renderBroadcastDriver(bool& enabled, bool autonomous, bool liveData) {
+    using namespace broadcast_overlay;
+    // The last accepted camera identity remains authoritative.
     const int id = camSystem_ ? camSystem_->getCurrentDriverId() : -1;
     const bool validTarget = liveData && id >= 0 &&
         (!autonomous || id == driverAutopilot_->getCurrentDriverId());
     const auto driver = validTarget ? driverList_->getById(id) : std::optional<DriverInfo>{};
     const bool available = driver && !driver->name.empty();
-    if (!available && !config_->get().broadcastOverlays.editLayout) return;
-    if (beginBroadcastPanel("C-LMU | Focused driver", enabled, 4, ImVec2(480,65), ImVec2(530,325))) {
-        if (!available) {
-            layoutPlaceholder("ON CAMERA");
-            endBroadcastPanel();
-            return;
+    const auto& o=config_->get().broadcastOverlays;
+    if (!available && !o.editLayout) return;
+
+    const float scale=cameraScale(o.onCameraScale);
+    const auto* vp=ImGui::GetMainViewport();
+    const ImVec2 size(CameraBarWidth*scale,CameraBarHeight*scale+
+        (o.editLayout ? ImGui::GetFrameHeight() : 0.0f));
+    // Default to the lower center of the monitor containing the main window.
+    // The user can move the detached bar anywhere, and its old position is
+    // preserved by retaining the exact window title.
+    ImVec2 workPos=vp->WorkPos,workSize=vp->WorkSize;
+    const ImVec2 center(vp->Pos.x+vp->Size.x*0.5f,vp->Pos.y+vp->Size.y*0.5f);
+    for (const auto& m:ImGui::GetPlatformIO().Monitors) {
+        if (center.x>=m.MainPos.x && center.x<m.MainPos.x+m.MainSize.x &&
+            center.y>=m.MainPos.y && center.y<m.MainPos.y+m.MainSize.y) {
+            workPos=m.WorkPos;workSize=m.WorkSize;break;
         }
-        const auto& d = *driver;
-        BroadcastTheme::band("C-LMU   /   ON CAMERA", BroadcastTheme::header);
-        std::string identity = Theme::categoryName(d.category);
-        if (!d.carNumber.empty()) identity += "   #"+d.carNumber;
-        BroadcastTheme::band(identity.c_str(), BroadcastTheme::category(d.category));
-        BroadcastTheme::singleLine(d.name,BroadcastTheme::white);
-        if (!d.team.empty()) BroadcastTheme::singleLine(d.team,BroadcastTheme::muted);
-        if (!d.carName.empty() && d.carName != d.team)
-            BroadcastTheme::singleLine(d.carName,BroadcastTheme::muted);
-        const auto all = driverList_->getAll();
-        const auto gap = broadcast_overlay::classGap(d, broadcast_overlay::classLeader(all,d.category));
-        ImGui::Separator();
-        if (ImGui::BeginTable("##driverMetrics", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings)) {
-            auto cell = [&](const char* label, const std::string& value) {
-                ImGui::TableNextColumn();
-                if (!value.empty()) BroadcastTheme::metric(label,value);
+    }
+    const ImVec2 offset(workPos.x-vp->WorkPos.x+(std::max)(0.0f,(workSize.x-size.x)*0.5f),
+                        workPos.y-vp->WorkPos.y+(std::max)(0.0f,workSize.y-size.y-48.0f));
+    if (beginBroadcastPanel("C-LMU | Focused driver",enabled,4,offset,size)) {
+        // Coordinate system of the content is 1072 x 96 at 100%.
+        // Fixed window padding is accounted for separately, so scaling
+        // never clips the outermost metric on smaller settings.
+        const auto origin=ImGui::GetCursorScreenPos();
+        const auto avail=ImGui::GetContentRegionAvail();
+        const float k=(std::min)(avail.x/1072.0f,avail.y/96.0f);
+        if (k>0.0f) {
+            auto* draw=ImGui::GetWindowDrawList();
+            ImFont* font=broadcastDisplayFont_ ? broadcastDisplayFont_ : ImGui::GetFont();
+            const auto point=[&](float x,float y) { return ImVec2(origin.x+x*k,origin.y+y*k); };
+            const auto fill=[&](float x,float y,float w,float h,ImVec4 color) {
+                draw->AddRectFilled(point(x,y),point(x+w,y+h),ImGui::GetColorU32(color),2.0f*k);
             };
-            cell("OVERALL", d.position > 0 ? "P"+std::to_string(d.position) : "");
-            cell("CLASS", d.positionClass > 0 ? "P"+std::to_string(d.positionClass) : "");
-            cell("CLASS GAP", gap);
-            auto lap = [&](float t) { return std::isfinite(t) && t > 0 && t < 86400 ? formatTime(t) : std::string{}; };
-            cell("LAST LAP",lap(d.lastLapTime));
-            cell("BEST LAP",lap(d.bestLapTime));
-            cell("LAPS",d.lapsCompleted >= 0 ? std::to_string(d.lapsCompleted) : "");
-            const bool speed = (d.hasSpeed || d.speed > 0) && std::isfinite(d.speed) && d.speed >= 0 && d.speed <= 540;
-            cell("SPEED",speed ? std::to_string(static_cast<int>(d.speed+0.5f))+" km/h" : "");
-            cell("PIT STOPS",(d.hasPitStops || d.pitStops > 0) && d.pitStops >= 0 ? std::to_string(d.pitStops) : "");
-            cell("STATUS",d.status == DriverStatus::DNF ? "DNF" :
-                d.status == DriverStatus::DSQ ? "DSQ" :
-                (d.isPitting || d.status == DriverStatus::PIT) ? "PIT" : "");
-            ImGui::EndTable();
+            // Pixel-aware clipping with ellipsis; never slice UTF-8 bytes.
+            const auto txt=[&](float x,float y,float width,float px,const std::string& value,
+                               ImVec4 color=BroadcastTheme::white,bool centered=false) {
+                if (value.empty() || width<=0) return;
+                const float fs=px*k;
+                const float maxWidth=width*k;
+                const float measured=font->CalcTextSizeA(fs,100000.0f,0,value.c_str()).x;
+                const bool truncated=measured>maxWidth;
+                const float dots=truncated?font->CalcTextSizeA(fs,100000.0f,0,"...").x:0;
+                const auto p=point(x,y);
+                const float dx=centered && !truncated ? (maxWidth-measured)*0.5f : 0;
+                const float clipRight=p.x+(std::max)(0.0f,maxWidth-dots);
+                const ImVec4 clip(p.x,p.y,clipRight,p.y+fs+2*k);
+                if (clipRight>p.x)
+                    draw->AddText(font,fs,ImVec2(p.x+dx,p.y),ImGui::GetColorU32(color),value.c_str(),nullptr,0,&clip);
+                if (truncated && maxWidth>=dots)
+                    draw->AddText(font,fs,ImVec2(p.x+maxWidth-dots,p.y),ImGui::GetColorU32(color),"...");
+            };
+            const auto divider=[&](float x) {
+                draw->AddLine(point(x,6),point(x,90),ImGui::GetColorU32(ImVec4(0.55f,0.63f,0.74f,0.35f)),k);
+            };
+            const auto metric=[&](float x,float y,const char* label,const std::string& value) {
+                txt(x,y,159,14,label,BroadcastTheme::muted);
+                txt(x,y+15,159,24,value.empty()?"--":value);
+            };
+            const DriverInfo blank{};
+            const auto& d=available?*driver:blank;
+            const ImVec4 categoryColor=BroadcastTheme::category(d.category);
+            fill(0,0,96,96,categoryColor);
+            txt(4,9,88,42,d.carNumber.empty()?"--":d.carNumber,BroadcastTheme::white,true);
+            txt(4,60,88,17,available?Theme::categoryName(d.category):"PREVIEW",BroadcastTheme::white,true);
+            const char* status=d.status==DriverStatus::DNF?"DNF":
+                d.status==DriverStatus::DSQ?"DSQ":(d.isPitting || d.status==DriverStatus::PIT)?"PIT":"";
+            std::string header=available?"ON CAMERA":"LAYOUT PREVIEW";
+            if (*status) header+="  /  "+std::string(status);
+            txt(108,1,264,14,header,*status?BroadcastTheme::yellow:BroadcastTheme::muted);
+            txt(108,19,264,28,available?d.name:"ON CAMERA");
+            txt(108,52,264,17,available?d.team:"Move with Edit layout",BroadcastTheme::muted);
+            if (d.carName!=d.team) txt(108,74,264,16,d.carName,BroadcastTheme::muted);
+            divider(380);
+            const auto all=available?driverList_->getAll():std::vector<DriverInfo>{};
+            const auto gap=classGap(d,classLeader(all,d.category));
+            const auto lap=[&](float t) {return validLap(t)?formatTime(t):std::string{};};
+            const auto position=[](int p) {return p>0?"P"+std::to_string(p):std::string{};};
+            const bool speed=(d.hasSpeed || d.speed>0) && std::isfinite(d.speed) && d.speed>=0 && d.speed<=540;
+            const bool pits=(d.hasPitStops || d.pitStops>0) && d.pitStops>=0;
+            std::string lapsPits=available && d.lapsCompleted>=0?std::to_string(d.lapsCompleted):"--";
+            lapsPits+=" / "+(pits?std::to_string(d.pitStops):"--");
+            metric(390,0,"CLASS",position(d.positionClass));
+            metric(390,49,"OVERALL",position(d.position));
+            divider(558);
+            metric(568,0,"CLASS GAP",gap);
+            metric(568,49,"LAPS / PITS",lapsPits);
+            divider(736);
+            metric(746,0,"LAST LAP",lap(d.lastLapTime));
+            metric(746,49,"BEST LAP",lap(d.bestLapTime));
+            divider(914);
+            // Final column is slightly narrower than the other three.
+            txt(924,0,148,14,"SPEED",BroadcastTheme::muted);
+            txt(924,15,148,24,speed?std::to_string(static_cast<int>(d.speed+0.5f))+" km/h":"--");
+            const auto validPercent=[](float p) {return std::isfinite(p)&&p>=0&&p<=100;};
+            std::optional<float> energy;
+            const char* energyLabel="ENERGY / FUEL";
+            if (d.virtualEnergyPercent && validPercent(*d.virtualEnergyPercent)) {
+                energy=d.virtualEnergyPercent;energyLabel="VIRTUAL ENERGY";
+            } else if (d.hasFuelPercent && validPercent(d.fuelPercent)) {
+                energy=d.fuelPercent;energyLabel="FUEL";
+            }
+            txt(924,49,148,14,energyLabel,BroadcastTheme::muted);
+            txt(924,63,148,21,energy?std::to_string(static_cast<int>(*energy+0.5f))+"%":"--");
+            if (energy) {
+                fill(924,88,148,6,ImVec4(0.12f,0.18f,0.25f,1));
+                if (*energy>0) fill(924,88,148*(*energy/100.0f),6,BroadcastTheme::accent);
+            }
+            ImGui::Dummy(ImVec2(1072*k,96*k));
         }
-        auto percent = [](const char* label, float value) {
-            if (!std::isfinite(value) || value < 0 || value > 100) return;
-            ImGui::TextColored(BroadcastTheme::muted,"%s  %.0f%%",label,value);
-            ImGui::PushStyleColor(ImGuiCol_PlotHistogram,BroadcastTheme::accent);
-            ImGui::ProgressBar(value/100.0f,ImVec2(-1,7),"");
-            ImGui::PopStyleColor();
-        };
-        if (d.virtualEnergyPercent) percent("VIRTUAL ENERGY",*d.virtualEnergyPercent);
-        else if (d.hasFuelPercent) percent("FUEL",d.fuelPercent);
     }
     endBroadcastPanel();
 }
