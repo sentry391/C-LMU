@@ -1,6 +1,7 @@
 #include "MainOverlay.h"
 #include "BroadcastOverlayModel.h"
 #include "BroadcastTheme.h"
+#include "BroadcastCompositionFlag.h"
 #include "core/Standings.h"
 #include "core/ConfigManager.h"
 #include "core/CameraSystem.h"
@@ -1001,6 +1002,11 @@ void layoutPlaceholder(const char* title) {
 }
 }
 
+float MainOverlay::broadcastBackgroundAlpha() const {
+    if (config_->get().broadcastOverlays.editLayout) return 1.0f;
+    return static_cast<float>(broadcastOpacity_.value_or(100))/100.0f;
+}
+
 bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned bit,
                                       ImVec2 offset, ImVec2 size) {
     const auto& overlays = config_->get().broadcastOverlays;
@@ -1015,6 +1021,8 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     ImGuiWindowClass wc;
     wc.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge |
         ImGuiViewportFlags_NoFocusOnAppearing;
+    if (broadcastOpacity_.value_or(100)<100)
+        wc.ViewportFlagsOverrideSet |= CLMU_ViewportFlags_AlphaComposition;
     // Apply native Win32 topmost state only to these detached
     // viewports, not to the main application or other tool windows.
     if (overlays.alwaysOnTop)
@@ -1024,7 +1032,9 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     if (!editing) wc.ViewportFlagsOverrideSet |= ImGuiViewportFlags_NoDecoration |
         ImGuiViewportFlags_NoFocusOnClick;
     ImGui::SetNextWindowClass(&wc);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, BroadcastTheme::panel);
+    auto background=BroadcastTheme::panel;
+    background.w=broadcastBackgroundAlpha();
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, background);
     ImGui::PushStyleColor(ImGuiCol_TitleBg, BroadcastTheme::header);
     ImGui::PushStyleColor(ImGuiCol_TitleBgActive, BroadcastTheme::header);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14,12));
@@ -1038,6 +1048,7 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
 
 void MainOverlay::renderBroadcastOverlays(int targetDriverId, const GameState* gameState) {
     auto& o = config_->get().broadcastOverlays;
+    if (!broadcastOpacity_) broadcastOpacity_ = o.backgroundOpacity >= 0 && o.backgroundOpacity <= 100 ? o.backgroundOpacity : 100;
     const bool replay = replayManager_ && replayManager_->isReplayActive();
     const auto now = std::chrono::steady_clock::now();
     // Do not carry a cached replay snapshot into the live graphics.
@@ -1161,8 +1172,8 @@ void MainOverlay::renderBroadcastStandings(bool& enabled, bool liveData) {
             BroadcastTheme::band(overall ? "OVERALL" : Theme::categoryName(group.category),
                                  BroadcastTheme::category(group.category));
             ImGui::PushID(static_cast<int>(group.category));
-            ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(0.07f,0.11f,0.18f,1));
-            ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(0.10f,0.15f,0.23f,1));
+            ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(0.07f,0.11f,0.18f,broadcastBackgroundAlpha() == 1.0f ? 1.0f : 0.0f));
+            ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(0.10f,0.15f,0.23f,broadcastBackgroundAlpha() == 1.0f ? 1.0f : 0.0f));
             if (ImGui::BeginTable("##tower", 4, ImGuiTableFlags_RowBg |
                                   ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings)) {
                 ImGui::TableSetupColumn("P", ImGuiTableColumnFlags_WidthFixed, 26);

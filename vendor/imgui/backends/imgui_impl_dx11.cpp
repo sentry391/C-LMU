@@ -46,6 +46,10 @@
 // DirectX
 #include <stdio.h>
 #include <d3d11.h>
+#include <dxgi1_2.h>
+#include <dcomp.h>
+#include <wrl/client.h>
+#include "ui/BroadcastCompositionFlag.h"
 #include <d3dcompiler.h>
 #ifdef _MSC_VER
 #pragma comment(lib, "d3dcompiler") // Automatically link with d3dcompiler.lib as we are using D3DCompile() below.
@@ -647,10 +651,59 @@ struct ImGui_ImplDX11_ViewportData
 {
     IDXGISwapChain*                 SwapChain;
     ID3D11RenderTargetView*         RTView;
+    Microsoft::WRL::ComPtr<IDCompositionDevice> CompositionDevice;
+    Microsoft::WRL::ComPtr<IDCompositionTarget> CompositionTarget;
+    Microsoft::WRL::ComPtr<IDCompositionVisual> CompositionVisual;
 
     ImGui_ImplDX11_ViewportData()   { SwapChain = nullptr; RTView = nullptr; }
     ~ImGui_ImplDX11_ViewportData()  { IM_ASSERT(SwapChain == nullptr && RTView == nullptr); }
 };
+
+// C-LMU: standard premultiplied alpha DirectComposition swap chain.
+// Keep the regular HWND swap chain for every other viewport.
+static bool CLMU_CreateCompositionWindow(ImGui_ImplDX11_Data* bd,
+                                        ImGui_ImplDX11_ViewportData* vd,
+                                        ImGuiViewport* viewport, HWND hwnd)
+{
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IDXGIFactory2> factory;
+    ComPtr<IDXGIDevice> dxgiDevice;
+    if (FAILED(bd->pFactory->QueryInterface(IID_PPV_ARGS(factory.GetAddressOf()))) ||
+        FAILED(bd->pd3dDevice->QueryInterface(IID_PPV_ARGS(dxgiDevice.GetAddressOf()))))
+        return false;
+    DXGI_SWAP_CHAIN_DESC1 sd = {};
+    sd.Width = viewport->Size.x > 1 ? (UINT)viewport->Size.x : 1;
+    sd.Height = viewport->Size.y > 1 ? (UINT)viewport->Size.y : 1;
+    sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = 2;
+    sd.Scaling = DXGI_SCALING_STRETCH;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    sd.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+    ComPtr<IDXGISwapChain1> chain;
+    ComPtr<ID3D11Texture2D> buffer;
+    ComPtr<ID3D11RenderTargetView> rt;
+    ComPtr<IDCompositionDevice> device;
+    ComPtr<IDCompositionTarget> target;
+    ComPtr<IDCompositionVisual> visual;
+    if (FAILED(factory->CreateSwapChainForComposition(bd->pd3dDevice,&sd,nullptr,chain.GetAddressOf())) ||
+        FAILED(chain->GetBuffer(0,IID_PPV_ARGS(buffer.GetAddressOf()))) ||
+        FAILED(bd->pd3dDevice->CreateRenderTargetView(buffer.Get(),nullptr,rt.GetAddressOf())) ||
+        FAILED(DCompositionCreateDevice(dxgiDevice.Get(),IID_PPV_ARGS(device.GetAddressOf()))) ||
+        FAILED(device->CreateTargetForHwnd(hwnd,TRUE,target.GetAddressOf())) ||
+        FAILED(device->CreateVisual(visual.GetAddressOf())) ||
+        FAILED(visual->SetContent(chain.Get())) ||
+        FAILED(target->SetRoot(visual.Get())) ||
+        FAILED(device->Commit()))
+        return false;
+    vd->SwapChain = chain.Detach();
+    vd->RTView = rt.Detach();
+    vd->CompositionDevice = device;
+    vd->CompositionTarget = target;
+    vd->CompositionVisual = visual;
+    return true;
+}
 
 static void ImGui_ImplDX11_CreateWindow(ImGuiViewport* viewport)
 {
@@ -662,6 +715,18 @@ static void ImGui_ImplDX11_CreateWindow(ImGuiViewport* viewport)
     // Some backends will leave PlatformHandleRaw == 0, in which case we assume PlatformHandle will contain the HWND.
     HWND hwnd = viewport->PlatformHandleRaw ? (HWND)viewport->PlatformHandleRaw : (HWND)viewport->PlatformHandle;
     IM_ASSERT(hwnd != 0);
+
+    if (viewport->Flags & CLMU_ViewportFlags_AlphaComposition)
+    {
+        if (CLMU_CreateCompositionWindow(bd,vd,viewport,hwnd))
+            return;
+        // Best-effort opaque fallback. Restart with 100% if the driver
+        // cannot provide the requested composition surface.
+        ::OutputDebugStringA("C-LMU: DirectComposition unavailable; using opaque swap chain.\n");
+        LONG ex = ::GetWindowLongW(hwnd,GWL_EXSTYLE);
+        ::SetWindowLongW(hwnd,GWL_EXSTYLE,ex & ~WS_EX_NOREDIRECTIONBITMAP);
+        ::SetWindowPos(hwnd,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
+    }
 
     // Create swap chain
     DXGI_SWAP_CHAIN_DESC sd;
@@ -684,10 +749,12 @@ static void ImGui_ImplDX11_CreateWindow(ImGuiViewport* viewport)
     // Create the render target
     if (vd->SwapChain)
     {
-        ID3D11Texture2D* pBackBuffer;
-        vd->SwapChain->GetBuffer(0, IID_PPV_ARGS(&pBackBuffer));
-        bd->pd3dDevice->CreateRenderTargetView(pBackBuffer, nullptr, &vd->RTView);
-        pBackBuffer->Release();
+        ID3D11Texture2D* pBackBuffer = nullptr;
+        if (SUCCEEDED(vd->SwapChain->GetBuffer(0, IID_PPV_ARGS(&pBackBuffer))) && pBackBuffer)
+        {
+            bd->pd3dDevice->CreateRenderTargetView(pBackBuffer, nullptr, &vd->RTView);
+            pBackBuffer->Release();
+        }
     }
 }
 
@@ -696,6 +763,13 @@ static void ImGui_ImplDX11_DestroyWindow(ImGuiViewport* viewport)
     // The main viewport (owned by the application) will always have RendererUserData == nullptr since we didn't create the data for it.
     if (ImGui_ImplDX11_ViewportData* vd = (ImGui_ImplDX11_ViewportData*)viewport->RendererUserData)
     {
+        if (vd->CompositionTarget && vd->CompositionDevice) {
+            vd->CompositionTarget->SetRoot(nullptr);
+            vd->CompositionDevice->Commit();
+        }
+        vd->CompositionVisual.Reset();
+        vd->CompositionTarget.Reset();
+        vd->CompositionDevice.Reset();
         if (vd->SwapChain)
             vd->SwapChain->Release();
         vd->SwapChain = nullptr;
@@ -711,6 +785,9 @@ static void ImGui_ImplDX11_SetWindowSize(ImGuiViewport* viewport, ImVec2 size)
 {
     ImGui_ImplDX11_Data* bd = ImGui_ImplDX11_GetBackendData();
     ImGui_ImplDX11_ViewportData* vd = (ImGui_ImplDX11_ViewportData*)viewport->RendererUserData;
+    if (!vd || size.x <= 0 || size.y <= 0) return;
+    // Release context references before resizing either swap-chain model.
+    bd->pd3dDeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
     if (vd->RTView)
     {
         vd->RTView->Release();
@@ -731,9 +808,10 @@ static void ImGui_ImplDX11_RenderWindow(ImGuiViewport* viewport, void*)
 {
     ImGui_ImplDX11_Data* bd = ImGui_ImplDX11_GetBackendData();
     ImGui_ImplDX11_ViewportData* vd = (ImGui_ImplDX11_ViewportData*)viewport->RendererUserData;
-    ImVec4 clear_color = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
+    if (!vd || !vd->RTView) return;
+    ImVec4 clear_color = ImVec4(0.0f, 0.0f, 0.0f, vd->CompositionDevice ? 0.0f : 1.0f);
     bd->pd3dDeviceContext->OMSetRenderTargets(1, &vd->RTView, nullptr);
-    if (!(viewport->Flags & ImGuiViewportFlags_NoRendererClear))
+    if (vd->CompositionDevice || !(viewport->Flags & ImGuiViewportFlags_NoRendererClear))
         bd->pd3dDeviceContext->ClearRenderTargetView(vd->RTView, (float*)&clear_color);
     ImGui_ImplDX11_RenderDrawData(viewport->DrawData);
 }
@@ -741,7 +819,8 @@ static void ImGui_ImplDX11_RenderWindow(ImGuiViewport* viewport, void*)
 static void ImGui_ImplDX11_SwapBuffers(ImGuiViewport* viewport, void*)
 {
     ImGui_ImplDX11_ViewportData* vd = (ImGui_ImplDX11_ViewportData*)viewport->RendererUserData;
-    vd->SwapChain->Present(0, 0); // Present without vsync
+    if (vd && vd->SwapChain && vd->RTView)
+        vd->SwapChain->Present(0, vd->CompositionDevice ? DXGI_PRESENT_DO_NOT_WAIT : 0); // Present without vsync
 }
 
 static void ImGui_ImplDX11_InitMultiViewportSupport()

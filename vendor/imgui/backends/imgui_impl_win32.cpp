@@ -80,6 +80,7 @@
 //  2016-11-12: Inputs: Only call Win32 ::SetCursor(nullptr) when io.MouseDrawCursor is set.
 
 #include "imgui.h"
+#include "ui/BroadcastCompositionFlag.h"
 #ifndef IMGUI_DISABLE
 #include "imgui_impl_win32.h"
 #ifndef WIN32_LEAN_AND_MEAN
@@ -1082,6 +1083,9 @@ static void ImGui_ImplWin32_CreateWindow(ImGuiViewport* viewport)
 
     // Select style and parent window
     ImGui_ImplWin32_GetWin32StyleFromViewportFlags(viewport->Flags, &vd->DwStyle, &vd->DwExStyle);
+    // C-LMU: create alpha-composited windows without a DWM redirection bitmap.
+    if (viewport->Flags & CLMU_ViewportFlags_AlphaComposition)
+        vd->DwExStyle |= WS_EX_NOREDIRECTIONBITMAP;
     vd->HwndParent = ImGui_ImplWin32_GetHwndFromViewportID(viewport->ParentViewportId);
 
     // Create window
@@ -1163,6 +1167,8 @@ static void ImGui_ImplWin32_UpdateWindow(ImGuiViewport* viewport)
     DWORD new_style;
     DWORD new_ex_style;
     ImGui_ImplWin32_GetWin32StyleFromViewportFlags(viewport->Flags, &new_style, &new_ex_style);
+    // Preserve the actual composition style, including a renderer fallback.
+    new_ex_style |= (DWORD)::GetWindowLongW(vd->Hwnd,GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP;
 
     // Only reapply the flags that have been changed from our point of view (as other flags are being modified by Windows)
     if (vd->DwStyle != new_style || vd->DwExStyle != new_ex_style)

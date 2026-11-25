@@ -171,7 +171,8 @@ nlohmann::json ConfigManager::toJson() const {
         {"tower_mode", config_.broadcastOverlays.towerMode},
         {"autonomous_only", config_.broadcastOverlays.autonomousOnly},
         {"edit_layout", config_.broadcastOverlays.editLayout},
-        {"always_on_top", config_.broadcastOverlays.alwaysOnTop}
+        {"always_on_top", config_.broadcastOverlays.alwaysOnTop},
+        {"background_opacity", config_.broadcastOverlays.backgroundOpacity}
     };
 
     return j;
@@ -298,6 +299,10 @@ void ConfigManager::fromJson(const nlohmann::json& j) {
         if (o.contains("autonomous_only")) config_.broadcastOverlays.autonomousOnly = o["autonomous_only"];
         if (o.contains("edit_layout")) config_.broadcastOverlays.editLayout = o["edit_layout"];
         if (o.contains("always_on_top")) config_.broadcastOverlays.alwaysOnTop = o["always_on_top"];
+        if (o.contains("background_opacity")) {
+            const int opacity = o["background_opacity"].get<int>();
+            config_.broadcastOverlays.backgroundOpacity = opacity >= 0 && opacity <= 100 ? opacity : 100;
+        }
     }
     if (j.contains("ui")) {
         const auto& u = j["ui"];

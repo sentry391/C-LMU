@@ -79,6 +79,7 @@ TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
     CHECK(source.get().broadcastOverlays.autonomousOnly);
     CHECK_FALSE(source.get().broadcastOverlays.editLayout);
     CHECK(source.get().broadcastOverlays.alwaysOnTop);
+    CHECK(source.get().broadcastOverlays.backgroundOpacity == 100);
     source.get().broadcastOverlays.session = true;
     source.get().broadcastOverlays.focusedDriver = true;
     source.get().broadcastOverlays.airStatus = true;
@@ -86,6 +87,7 @@ TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
     source.get().broadcastOverlays.autonomousOnly = false;
     source.get().broadcastOverlays.editLayout = true;
     source.get().broadcastOverlays.alwaysOnTop = false;
+    source.get().broadcastOverlays.backgroundOpacity = 60;
     REQUIRE(source.save());
     ConfigManager loaded(path.string());
     REQUIRE(loaded.load());
@@ -97,6 +99,7 @@ TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
     CHECK_FALSE(loaded.get().broadcastOverlays.autonomousOnly);
     CHECK(loaded.get().broadcastOverlays.editLayout);
     CHECK_FALSE(loaded.get().broadcastOverlays.alwaysOnTop);
+    CHECK(loaded.get().broadcastOverlays.backgroundOpacity == 60);
     std::filesystem::remove(path);
 }
 
@@ -112,5 +115,17 @@ TEST_CASE("Optional event overlay switches default off and persist independently
     CHECK(loaded.get().broadcastOverlays.battleGraphic);
     CHECK_FALSE(loaded.get().broadcastOverlays.fastestGraphic);
     CHECK(loaded.get().broadcastOverlays.pitGraphic);
+    std::filesystem::remove(path);
+}
+
+
+TEST_CASE("Broadcast opacity falls back to opaque for out of range configuration") {
+    const auto path=makeConfigTestPath();
+    ConfigManager source(path.string());
+    source.get().broadcastOverlays.backgroundOpacity=150;
+    REQUIRE(source.save());
+    ConfigManager loaded(path.string());
+    REQUIRE(loaded.load());
+    CHECK(loaded.get().broadcastOverlays.backgroundOpacity==100);
     std::filesystem::remove(path);
 }

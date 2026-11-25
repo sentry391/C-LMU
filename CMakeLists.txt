@@ -40,23 +40,18 @@ else()
     message(STATUS "nlohmann_json: found via vcpkg")
 endif()
 
-# imgui
-find_package(imgui QUIET)
-if(NOT imgui_FOUND)
-    set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendor/imgui")
-    set(IMGUI_SOURCES
-        ${IMGUI_DIR}/imgui.cpp
-        ${IMGUI_DIR}/imgui_draw.cpp
-        ${IMGUI_DIR}/imgui_tables.cpp
-        ${IMGUI_DIR}/imgui_widgets.cpp
-        ${IMGUI_DIR}/backends/imgui_impl_win32.cpp
-        ${IMGUI_DIR}/backends/imgui_impl_dx11.cpp
-    )
-    message(STATUS "imgui: using vendored copy")
-else()
-    message(STATUS "imgui: found via vcpkg")
-    # vcpkg includes the selected backend sources in imgui::imgui.
-endif()
+# The bundled docking backend contains C-LMU's optional per-pixel
+# DirectComposition path. Use that exact version, not an external backend.
+set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendor/imgui")
+set(IMGUI_SOURCES
+    ${IMGUI_DIR}/imgui.cpp
+    ${IMGUI_DIR}/imgui_draw.cpp
+    ${IMGUI_DIR}/imgui_tables.cpp
+    ${IMGUI_DIR}/imgui_widgets.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_win32.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_dx11.cpp
+)
+message(STATUS "imgui: using vendored docking copy with broadcast composition")
 
 # doctest (for tests)
 find_package(doctest QUIET)
@@ -134,14 +129,10 @@ else()
 endif()
 
 # imgui
-if(imgui_FOUND)
-    target_link_libraries(${PROJECT_NAME} PRIVATE imgui::imgui)
-else()
-    target_include_directories(${PROJECT_NAME} PRIVATE
-        ${IMGUI_DIR}
-        ${IMGUI_DIR}/backends
-    )
-endif()
+target_include_directories(${PROJECT_NAME} PRIVATE
+    ${IMGUI_DIR}
+    ${IMGUI_DIR}/backends
+)
 
 if(LMU_SDK_PATH)
     target_include_directories(${PROJECT_NAME} PRIVATE "${LMU_SDK_PATH}")
@@ -153,6 +144,7 @@ endif()
 target_link_libraries(${PROJECT_NAME} PRIVATE
     d3d11.lib
     dxgi.lib
+    dcomp.lib
     winmm.lib
     winhttp.lib
 )

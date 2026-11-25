@@ -527,6 +527,18 @@ void Application::mainLoop() {
                 ImGui::Separator();
                 ImGui::MenuItem("Autonomous mode only", nullptr, &o.autonomousOnly);
                 ImGui::MenuItem("Always on top", nullptr, &o.alwaysOnTop);
+                if (ImGui::BeginMenu("Background opacity (restart required)")) {
+                    const char* labels[] = {"Opaque (100%)", "Semi-transparent (60%)", "Light background (30%)", "Transparent (0%)"};
+                    const int values[] = {100,60,30,0};
+                    for (int i=0;i<4;++i)
+                        if (ImGui::MenuItem(labels[i],nullptr,o.backgroundOpacity==values[i])) {
+                            o.backgroundOpacity=values[i];
+                            configManager_.saveIfDirty();
+                        }
+                    ImGui::TextDisabled("Experimental: Windows desktop composition");
+                    ImGui::TextDisabled("Restart C-LMU to apply. Edit layout stays opaque.");
+                    ImGui::EndMenu();
+                }
                 ImGui::MenuItem("Edit layout", nullptr, &o.editLayout);
                 if (ImGui::MenuItem("Reset layout")) mainOverlay_.resetBroadcastLayout();
                 if (ImGui::MenuItem("Enable all")) o.session = o.standings = o.focusedDriver = o.airStatus = o.battleGraphic = o.fastestGraphic = o.pitGraphic = true;

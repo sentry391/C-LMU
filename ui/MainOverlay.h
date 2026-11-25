@@ -100,6 +100,8 @@ private:
     float broadcastGameTime_ = 0;
     void renderBroadcastOverlays(int targetDriverId, const GameState* gameState);
     unsigned broadcastResetMask_ = 0;
+    std::optional<int> broadcastOpacity_; // latch before creating secondary viewports
+    float broadcastBackgroundAlpha() const;
     bool beginBroadcastPanel(const char* title, bool& enabled, unsigned bit, ImVec2 offset, ImVec2 size);
     broadcast_overlay::FastestTracker fastestTracker_;
     std::optional<broadcast_overlay::FastestGraphic> fastestGraphic_;
