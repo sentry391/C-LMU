@@ -87,7 +87,7 @@ TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
     source.get().broadcastOverlays.autonomousOnly = false;
     source.get().broadcastOverlays.editLayout = true;
     source.get().broadcastOverlays.alwaysOnTop = false;
-    source.get().broadcastOverlays.backgroundOpacity = 60;
+    source.get().broadcastOverlays.backgroundOpacity = 37;
     REQUIRE(source.save());
     ConfigManager loaded(path.string());
     REQUIRE(loaded.load());
@@ -99,7 +99,7 @@ TEST_CASE("Broadcast overlays are opt-in and persist independent switches") {
     CHECK_FALSE(loaded.get().broadcastOverlays.autonomousOnly);
     CHECK(loaded.get().broadcastOverlays.editLayout);
     CHECK_FALSE(loaded.get().broadcastOverlays.alwaysOnTop);
-    CHECK(loaded.get().broadcastOverlays.backgroundOpacity == 60);
+    CHECK(loaded.get().broadcastOverlays.backgroundOpacity == 37);
     std::filesystem::remove(path);
 }
 

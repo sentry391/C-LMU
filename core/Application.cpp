@@ -189,7 +189,7 @@ void Application::initD3D() {
     sd.Windowed = TRUE;
     sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
 
-    UINT createDeviceFlags = 0;
+    UINT createDeviceFlags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     D3D_FEATURE_LEVEL featureLevel;
     const D3D_FEATURE_LEVEL featureLevelArray[2] = {
         D3D_FEATURE_LEVEL_11_0,
@@ -533,18 +533,18 @@ void Application::mainLoop() {
                 ImGui::Separator();
                 ImGui::MenuItem("Autonomous mode only", nullptr, &o.autonomousOnly);
                 ImGui::MenuItem("Always on top", nullptr, &o.alwaysOnTop);
-                if (ImGui::BeginMenu("Background opacity (restart required)")) {
-                    const char* labels[] = {"Opaque (100%)", "Semi-transparent (60%)", "Light background (30%)", "Transparent (0%)"};
-                    const int values[] = {100,60,30,0};
-                    for (int i=0;i<4;++i)
-                        if (ImGui::MenuItem(labels[i],nullptr,o.backgroundOpacity==values[i])) {
-                            o.backgroundOpacity=values[i];
-                            configManager_.saveIfDirty();
-                        }
-                    ImGui::TextDisabled("Experimental: Windows desktop composition");
-                    ImGui::TextDisabled("Restart C-LMU to apply. Edit layout stays opaque.");
-                    ImGui::EndMenu();
+                ImGui::SetNextItemWidth(190.0f);
+                ImGui::SliderInt("Background opacity", &o.backgroundOpacity, 0, 100, "%d%%");
+                if (ImGui::IsItemDeactivatedAfterEdit()) configManager_.saveIfDirty();
+                int composed=0, fallback=0;
+                for (auto* viewport : ImGui::GetPlatformIO().Viewports) {
+                    const int status=ImGui_ImplDX11_GetCompositionStatus(viewport);
+                    if (status>0) ++composed;
+                    else if (status<0) ++fallback;
                 }
+                ImGui::TextDisabled("Alpha composition: %d active / %d fallback",composed,fallback);
+                if (fallback>0) ImGui::TextColored(ImVec4(1,0.7f,0.2f,1),"Some overlays use opaque fallback");
+                if (o.editLayout) ImGui::TextDisabled("Edit layout: opaque preview");
                 ImGui::MenuItem("Edit layout", nullptr, &o.editLayout);
                 if (ImGui::MenuItem("Reset layout")) mainOverlay_.resetBroadcastLayout();
                 if (ImGui::MenuItem("Enable all")) o.session = o.standings = o.focusedDriver = o.airStatus = o.battleGraphic = o.fastestGraphic = o.pitGraphic = true;

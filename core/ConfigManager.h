@@ -46,7 +46,7 @@ struct AppConfig {
         bool autonomousOnly = true;
         bool editLayout = false;
         bool alwaysOnTop = true;
-        int backgroundOpacity = 100; // percent; applied on restart
+        int backgroundOpacity = 100; // percent, live background alpha
     } broadcastOverlays;
     struct {
         bool showDrivers = true;

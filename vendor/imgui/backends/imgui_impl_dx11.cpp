@@ -659,6 +659,13 @@ struct ImGui_ImplDX11_ViewportData
     ~ImGui_ImplDX11_ViewportData()  { IM_ASSERT(SwapChain == nullptr && RTView == nullptr); }
 };
 
+int ImGui_ImplDX11_GetCompositionStatus(ImGuiViewport* viewport)
+{
+    if (!viewport || !(viewport->Flags & CLMU_ViewportFlags_AlphaComposition) || !viewport->RendererUserData) return 0;
+    auto* vd = (ImGui_ImplDX11_ViewportData*)viewport->RendererUserData;
+    return vd->CompositionDevice && vd->RTView ? 1 : -1;
+}
+
 // C-LMU: standard premultiplied alpha DirectComposition swap chain.
 // Keep the regular HWND swap chain for every other viewport.
 static bool CLMU_CreateCompositionWindow(ImGui_ImplDX11_Data* bd,
@@ -674,7 +681,7 @@ static bool CLMU_CreateCompositionWindow(ImGui_ImplDX11_Data* bd,
     DXGI_SWAP_CHAIN_DESC1 sd = {};
     sd.Width = viewport->Size.x > 1 ? (UINT)viewport->Size.x : 1;
     sd.Height = viewport->Size.y > 1 ? (UINT)viewport->Size.y : 1;
-    sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     sd.SampleDesc.Count = 1;
     sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     sd.BufferCount = 2;
@@ -720,8 +727,8 @@ static void ImGui_ImplDX11_CreateWindow(ImGuiViewport* viewport)
     {
         if (CLMU_CreateCompositionWindow(bd,vd,viewport,hwnd))
             return;
-        // Best-effort opaque fallback. Restart with 100% if the driver
-        // cannot provide the requested composition surface.
+        // Best-effort opaque fallback. The UI reports this state and
+        // paints a fully opaque background for affected windows.
         ::OutputDebugStringA("C-LMU: DirectComposition unavailable; using opaque swap chain.\n");
         LONG ex = ::GetWindowLongW(hwnd,GWL_EXSTYLE);
         ::SetWindowLongW(hwnd,GWL_EXSTYLE,ex & ~WS_EX_NOREDIRECTIONBITMAP);

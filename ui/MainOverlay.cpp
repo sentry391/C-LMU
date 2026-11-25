@@ -2,6 +2,7 @@
 #include "BroadcastOverlayModel.h"
 #include "BroadcastTheme.h"
 #include "BroadcastCompositionFlag.h"
+#include "imgui_impl_dx11.h"
 #include "core/Standings.h"
 #include "core/ConfigManager.h"
 #include "core/CameraSystem.h"
@@ -1004,7 +1005,8 @@ void layoutPlaceholder(const char* title) {
 
 float MainOverlay::broadcastBackgroundAlpha() const {
     if (config_->get().broadcastOverlays.editLayout) return 1.0f;
-    return static_cast<float>(broadcastOpacity_.value_or(100))/100.0f;
+    const int opacity=config_->get().broadcastOverlays.backgroundOpacity;
+    return static_cast<float>(std::clamp(opacity,0,100))/100.0f;
 }
 
 bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned bit,
@@ -1021,8 +1023,9 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     ImGuiWindowClass wc;
     wc.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge |
         ImGuiViewportFlags_NoFocusOnAppearing;
-    if (broadcastOpacity_.value_or(100)<100)
-        wc.ViewportFlagsOverrideSet |= CLMU_ViewportFlags_AlphaComposition;
+    // Create a composition-capable surface even at 100% opacity. Changes
+    // to background alpha never require a new HWND or a swap-chain rebuild.
+    wc.ViewportFlagsOverrideSet |= CLMU_ViewportFlags_AlphaComposition;
     // Apply native Win32 topmost state only to these detached
     // viewports, not to the main application or other tool windows.
     if (overlays.alwaysOnTop)
@@ -1032,9 +1035,7 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     if (!editing) wc.ViewportFlagsOverrideSet |= ImGuiViewportFlags_NoDecoration |
         ImGuiViewportFlags_NoFocusOnClick;
     ImGui::SetNextWindowClass(&wc);
-    auto background=BroadcastTheme::panel;
-    background.w=broadcastBackgroundAlpha();
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, background);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, BroadcastTheme::panel);
     ImGui::PushStyleColor(ImGuiCol_TitleBg, BroadcastTheme::header);
     ImGui::PushStyleColor(ImGuiCol_TitleBgActive, BroadcastTheme::header);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14,12));
@@ -1043,12 +1044,31 @@ bool MainOverlay::beginBroadcastPanel(const char* title, bool& enabled, unsigned
     if (!editing) flags |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
         ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus;
-    return ImGui::Begin(title, editing ? &enabled : nullptr, flags);
+    // ImGui 1.91.8 forces its built-in background to alpha=255 for
+    // ViewportOwned windows, even with SetNextWindowBgAlpha. Bypass that
+    // background in broadcast mode and paint the panel ourselves, before
+    // any content. Edit mode retains the original opaque decoration.
+    if (!editing) flags |= ImGuiWindowFlags_NoBackground;
+    const bool visible=ImGui::Begin(title, editing ? &enabled : nullptr, flags);
+    if (visible && !editing) {
+        auto bg=BroadcastTheme::panel;
+        const bool fallback=ImGui_ImplDX11_GetCompositionStatus(ImGui::GetWindowViewport()) < 0;
+        bg.w=fallback ? 1.0f : broadcastBackgroundAlpha();
+        const auto p=ImGui::GetWindowPos();
+        const auto size=ImGui::GetWindowSize();
+        const ImVec2 end(p.x+size.x,p.y+size.y);
+        auto* draw=ImGui::GetWindowDrawList();
+        // The normal content clip excludes window padding; cover the
+        // entire client rectangle, without drawing outside the viewport.
+        draw->PushClipRect(p,end,false);
+        draw->AddRectFilled(p,end,ImGui::GetColorU32(bg));
+        draw->PopClipRect();
+    }
+    return visible;
 }
 
 void MainOverlay::renderBroadcastOverlays(int targetDriverId, const GameState* gameState) {
     auto& o = config_->get().broadcastOverlays;
-    if (!broadcastOpacity_) broadcastOpacity_ = o.backgroundOpacity >= 0 && o.backgroundOpacity <= 100 ? o.backgroundOpacity : 100;
     const bool replay = replayManager_ && replayManager_->isReplayActive();
     const auto now = std::chrono::steady_clock::now();
     // Do not carry a cached replay snapshot into the live graphics.

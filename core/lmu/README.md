@@ -119,21 +119,21 @@ alerts are cleared on session change, rollback and invalid/empty snapshots.
 Use Rotate classes on short displays if the full tower exceeds screen space.
 
 
-### Experimental transparent broadcast background (Windows)
+### Transparent broadcast background (Windows)
 
-Overlays > Background opacity offers 100, 60, 30 and 0 percent. Restart C-LMU
-after changing it. 100% is the default and keeps the original renderer.
-Below 100% only opted-in broadcast viewports use a DirectComposition
-premultiplied-alpha swap chain with a transparent clear; the main control
-window and other viewports retain the normal renderer. Text, header bands,
-dorsals and indicators remain opaque. Edit layout stays opaque so windows
-remain visible and movable. Normal topmost/replay visibility rules apply.
-The bundled docking ImGui backend is required for the extra viewport flag.
-If composition initialization fails, the renderer attempts an opaque
-fallback; select 100% and restart if any overlay appears black or blank.
+Overlays > Background opacity is a live slider (0–100%). No restart is
+required to adjust it. 100% is the default. Each detached broadcast
+viewport uses a premultiplied-alpha DirectComposition swap chain even
+at 100%, with a normal opaque fallback if creation fails. The main control
+window and other viewports retain the normal renderer. ImGui 1.91.8
+forces the built-in background of viewport-owned windows to opaque;
+broadcast mode bypasses it and explicitly draws the background with
+the selected alpha. Text, header bands, dorsals and indicators remain
+opaque. Edit layout stays opaque so windows remain visible and movable.
+The menu reports active composition and fallback counts; a fallback is
+painted opaque. Normal topmost/replay visibility rules apply.
 Use LMU borderless/windowed mode; native transparency, GPU/driver support
 and OBS capture need real Windows testing. No new game hooks or REST calls.
-
 
 Automatic replay episode guard: a queued accident locks its participants
 until two seconds of observed live running at >=30 km/h. Interrupted
