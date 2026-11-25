@@ -21,6 +21,7 @@
 #include "broadcast/AnchoredCar.h"
 #include "broadcast/FavoritesManager.h"
 #include "broadcast/ReplayManager.h"
+#include "broadcast/AutomaticReplayGuard.h"
 #include "ui/MainOverlay.h"
 #include "ui/CameraControlPanel.h"
 #include "ui/ManifestWindow.h"
@@ -72,6 +73,7 @@ private:
     AnchoredCar anchoredCar_;
     CameraControlPanel camPanel_;
     ReplayManager replayManager_;
+    AutomaticReplayGuard autoReplayGuard_;
     ManifestWindow manifestWindow_;
     MainOverlay mainOverlay_;
 

@@ -380,11 +380,13 @@ void Application::mainLoop() {
         // to the replay timeline. Discard this boundary batch and re-seed.
         if (replayActive || wasReplayActive) {
             nativeSamples.clear();
+            autoReplayGuard_.interruptRecovery();
             if (wasReplayActive && !replayActive) incidentDetector_.invalidateHistory();
         }
         wasReplayActive = replayActive;
         for (auto& sample : nativeSamples) {
             auto* detectionState = &sample;
+            autoReplayGuard_.observe(*detectionState);
             auto detected = incidentDetector_.analyze(*detectionState);
             detectionState->newIncidents.insert(detectionState->newIncidents.end(),
                 detected.begin(), detected.end());
@@ -395,7 +397,7 @@ void Application::mainLoop() {
                 }
             }
             incidentTracker_.update(*detectionState);
-            if (cfg.replay.autoReplayEnabled) {
+            if (cfg.replay.enabled && cfg.replay.autoReplayEnabled) {
                 for (const auto& inc : detectionState->newIncidents) {
                     if (inc.type != IncidentType::ACCIDENT ||
                         !accidentShown(cfg.replay, inc.severity)) continue;
@@ -407,8 +409,12 @@ void Application::mainLoop() {
                     // not the slower UI snapshot. Retain the recorded incident
                     // even if no verified REST target is currently available.
                     ev.driverName = inc.driverName;
-                    if (reader_->supportsReplay() && reader_->canFocusDriver(ev.driverId, ev.driverName))
-                        replayManager_.queueIncident(ev);
+                    if (reader_->supportsReplay() && reader_->canFocusDriver(ev.driverId, ev.driverName)) {
+                        if (autoReplayGuard_.allowAndRemember(inc,*detectionState))
+                            replayManager_.queueIncident(ev);
+                        else
+                            replayManager_.noteSuppressedAutomaticIncident(ev.driverId);
+                    }
                 }
             }
         }
@@ -614,6 +620,7 @@ void Application::mainLoop() {
 }
 
 void Application::handleReconnect() {
+    autoReplayGuard_.interruptRecovery();
     mainOverlay_.resetBroadcastData();
     configManager_.saveIfDirty();
     reader_->disconnect();

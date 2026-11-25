@@ -133,3 +133,15 @@ If composition initialization fails, the renderer attempts an opaque
 fallback; select 100% and restart if any overlay appears black or blank.
 Use LMU borderless/windowed mode; native transparency, GPU/driver support
 and OBS capture need real Windows testing. No new game hooks or REST calls.
+
+
+Automatic replay episode guard: a queued accident locks its participants
+until two seconds of observed live running at >=30 km/h. Interrupted
+sampling, replay transitions and manual reconnect do not clear the lock
+or count toward recovery. Session/clock reset and slot identity changes
+release it. A new participant in a grouped accident is still eligible.
+This is an editorial gate only; incident detection and manual replays are
+unchanged. A further single-car accident while the same car has not
+recovered is intentionally not replayed automatically. Diagnostic event
+auto_replay_suppressed / unrecovered_episode records the suppressed driver
+ID in the value column (other columns describe the replay manager context).

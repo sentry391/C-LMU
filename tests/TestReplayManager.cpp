@@ -282,3 +282,39 @@ TEST_CASE("Manual rewind without a particular driver can be repeated") {
     REQUIRE(replay.getCurrentEvent());
     CHECK(replay.getCurrentEvent()->driverId==-1);
 }
+
+
+#include "broadcast/AutomaticReplayGuard.h"
+TEST_CASE("Automatic replay guard suppresses repeated accidents until observed recovery") {
+    AutomaticReplayGuard guard;
+    GameState s; s.gameTime=100; s.trackName="Spa"; s.session="Race";
+    DriverInfo d;d.id=32;d.name="Driver";d.status=DriverStatus::RUNNING;d.speed=0;
+    s.drivers={d};
+    Incident inc;inc.driverId=32;inc.type=IncidentType::ACCIDENT;inc.gameTime=100;
+    guard.observe(s);CHECK(guard.allowAndRemember(inc,s));
+    for (int i=1;i<=3;++i) {
+        guard.interruptRecovery();
+        s.gameTime=100+14*i;inc.gameTime=s.gameTime;
+        s.incidentDiscontinuity=true;guard.observe(s);s.incidentDiscontinuity=false;
+        CHECK_FALSE(guard.allowAndRemember(inc,s));
+    }
+    s.drivers[0].speed=70;s.gameTime=150;guard.observe(s);
+    s.gameTime=165;guard.observe(s); // no recovery across an unobserved gap
+    CHECK_FALSE(guard.allowAndRemember(inc,s));
+    for (int i=1;i<=20;++i) {s.gameTime=165+i*0.125f;guard.observe(s);}
+    CHECK(guard.allowAndRemember(inc,s));
+}
+TEST_CASE("Automatic replay guard preserves new occupants, sessions and other accident participants") {
+    AutomaticReplayGuard guard;
+    GameState s;s.gameTime=100;s.trackName="Spa";s.session="Race";
+    DriverInfo a,b;a.id=32;a.name="A";b.id=33;b.name="B";
+    s.drivers={a,b};guard.observe(s);
+    Incident inc;inc.driverId=32;CHECK(guard.allowAndRemember(inc,s));
+    CHECK_FALSE(guard.allowAndRemember(inc,s));
+    inc.involvedDrivers={33};CHECK(guard.allowAndRemember(inc,s));
+    CHECK_FALSE(guard.allowAndRemember(inc,s));
+    inc.involvedDrivers.clear();inc.driverId=33;CHECK_FALSE(guard.allowAndRemember(inc,s));
+    s.drivers[1].name="C";guard.observe(s);CHECK(guard.allowAndRemember(inc,s));
+    s.gameTime=1;guard.observe(s);CHECK(guard.allowAndRemember(inc,s));
+    s.slotResets={33};guard.observe(s);CHECK(guard.allowAndRemember(inc,s));
+}

@@ -52,6 +52,7 @@ public:
     float getCooldownSeconds() const { return config_.cooldownSeconds; }
 
     void queueIncident(const ReplayIncidentEvent& event);
+    void noteSuppressedAutomaticIncident(int driverId) { recordDiagnostic("auto_replay_suppressed", "unrecovered_episode", driverId); }
     void clearQueue() { queue_.clear(); }
     void triggerManualReplay(float secondsBack, int driverId = -1, int cameraId = 4);
     void triggerIncidentReplay(int driverId, float gameTime, int cameraId = 4,
