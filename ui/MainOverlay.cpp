@@ -125,7 +125,7 @@ void MainOverlay::renderDriversWindow(int& highlightedDriverId, const GameState*
     ImGui::Separator();
 
     // Category filter tabs
-    const char* catTabs[] = { "All Classes", "Hypercar", "LMP2", "LMP3", "LMGT3", "GTE" };
+    const char* catTabs[] = { "All Classes", "Hypercar", "LMP2", "LMP3", "LMGT3", "GTE", "Unknown", "IC" };
     int catCount = static_cast<int>(IM_ARRAYSIZE(catTabs)) - 1;
     ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.12f, 0.12f, 0.16f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_TabActive, ImVec4(0.25f, 0.25f, 0.35f, 1.0f));
@@ -133,6 +133,7 @@ void MainOverlay::renderDriversWindow(int& highlightedDriverId, const GameState*
     if (ImGui::BeginTabBar("##driverCatFilter")) {
         ImGui::TabItemButton("##timing", ImGuiTabItemFlags_Leading | ImGuiTabItemFlags_NoTooltip);
         for (int i = -1; i < catCount; ++i) {
+            if (i == static_cast<int>(Category::UNKNOWN)) continue;
             bool selected = (timingCategoryFilter_ == i);
             const char* label = catTabs[i + 1];
             if (i == -1) label = catTabs[0];
@@ -369,6 +370,7 @@ void MainOverlay::renderTimingGrid(std::vector<DriverInfo>& drivers, int& highli
                 case Category::LMP3:     clsLabel = "LMP3"; break;
                 case Category::LMGT3:    clsLabel = "GT3"; break;
                 case Category::LMGTE:    clsLabel = "GTE"; break;
+                case Category::IC:       clsLabel = "IC"; break;
             }
             if (d.positionClass > 0)
                 ImGui::TextColored(catColorVec(d.category), "%s P%d", clsLabel, d.positionClass);
@@ -852,6 +854,7 @@ void MainOverlay::renderClassFilters() {
         bool l3  = enabled.find(Category::LMP3) != enabled.end();
         bool gt  = enabled.find(Category::LMGT3) != enabled.end();
         bool gte = enabled.find(Category::LMGTE) != enabled.end();
+        bool ic = enabled.find(Category::IC) != enabled.end();
 
         auto toggle = [&](Category cat, bool& state) {
             if (state) enabled.insert(cat);
@@ -868,6 +871,8 @@ void MainOverlay::renderClassFilters() {
         if (ImGui::Checkbox("LMGT3", &gt))     { toggle(Category::LMGT3, gt);     }
         ImGui::SameLine();
         if (ImGui::Checkbox("LMGTE", &gte))    { toggle(Category::LMGTE, gte);    }
+        ImGui::SameLine();
+        if (ImGui::Checkbox("IC", &ic)) { toggle(Category::IC, ic); }
     }
 }
 

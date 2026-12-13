@@ -22,6 +22,7 @@ inline ImVec4 category(Category cat) {
         case Category::LMP2: return ImVec4(0.13f,0.35f,0.68f,1);
         case Category::LMP3: return ImVec4(0.39f,0.28f,0.65f,1);
         case Category::LMGT3: return ImVec4(0.07f,0.45f,0.26f,1);
+        case Category::IC: return ImVec4(0.35f,0.38f,0.43f,1);
         case Category::LMGTE: return ImVec4(0.56f,0.30f,0.08f,1);
         default: return header;
     }

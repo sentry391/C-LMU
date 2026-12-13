@@ -81,7 +81,7 @@ inline std::vector<TowerGroup> classLeaders(const std::vector<DriverInfo>& all,
     standings::assignClassPositions(ranked);
     std::vector<TowerGroup> groups;
     for (Category cat : {Category::HYPERCAR, Category::LMP2, Category::LMP3,
-                         Category::LMGT3, Category::LMGTE}) {
+                         Category::LMGT3, Category::LMGTE, Category::IC}) {
         std::vector<DriverInfo> rows;
         for (const auto& d : ranked)
             if (d.category == cat && d.positionClass > 0) rows.push_back(d);

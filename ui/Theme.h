@@ -48,6 +48,7 @@ namespace Theme {
             case Category::LMP2:     return IM_COL32(0, 180, 255, 255);
             case Category::LMP3:     return IM_COL32(100, 200, 255, 255);
             case Category::LMGT3:    return IM_COL32(0, 220, 100, 255);
+            case Category::IC:       return IM_COL32(168, 176, 186, 255);
             case Category::LMGTE:    return IM_COL32(200, 100, 255, 255);
             default:                 return IM_COL32(200, 200, 200, 255);
         }
@@ -59,6 +60,7 @@ namespace Theme {
             case Category::LMP2:     return "LMP2";
             case Category::LMP3:     return "LMP3";
             case Category::LMGT3:    return "LMGT3";
+            case Category::IC:       return "IC";
             case Category::LMGTE:    return "LMGTE";
             default:                 return "Unknown";
         }

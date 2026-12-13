@@ -74,7 +74,7 @@ private:
     AutopilotWeights customWeights_;
     AutopilotWeights effectiveWeights_;
     std::set<Category> enabledClasses_ = {
-        Category::HYPERCAR, Category::LMP2, Category::LMP3, Category::LMGT3, Category::LMGTE
+        Category::HYPERCAR, Category::LMP2, Category::LMP3, Category::LMGT3, Category::LMGTE, Category::IC
     };
 
     int currentDriverId_ = -1;

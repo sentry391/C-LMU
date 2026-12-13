@@ -26,7 +26,8 @@ enum class Category : uint8_t {
     LMP3,
     LMGT3,
     LMGTE,
-    UNKNOWN
+    UNKNOWN,
+    IC = 6
 };
 
 enum class DriverStatus : uint8_t {
