@@ -447,7 +447,7 @@ DriverInfo RESTReader::parseDriver(const nlohmann::json& j) {
 }
 
 Category RESTReader::classifyCategory(const std::string& carClass) const {
-    if ((carClass.size() == 2 && ciFind(carClass, "IC")) || ciFind(carClass, "Innovative Car") || ciFind(carClass, "Garage 56") || ciFind(carClass, "Garage56"))
+    if ((carClass.size() == 2 && ciFind(carClass, "IC")) || ciFind(carClass, "Innovative") || ciFind(carClass, "Garage 56") || ciFind(carClass, "Garage56"))
         return Category::IC;
     if (ciFind(carClass, "HYPERCAR") || ciFind(carClass, "HYPER") || ciFind(carClass, "LMH") || ciFind(carClass, "LMDH"))
         return Category::HYPERCAR;
